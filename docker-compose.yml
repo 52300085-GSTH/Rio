@@ -1,0 +1,42 @@
+version: "3.8"
+
+services:
+  # 1. Database chính
+  postgres:
+    image: postgres:16-alpine
+    container_name: hotel_management_container
+    restart: always
+    environment:
+      POSTGRES_USER: weteam
+      POSTGRES_PASSWORD: "123456789"
+      POSTGRES_DB: hotel__booking_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # QUAN TRỌNG: Đã đổi thành -U weteam để khớp với environment
+      test: ["CMD-SHELL", "pg_isready -U weteam -d hotel__booking_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # 2. Redis cho Cache & Queue
+  redis:
+    image: redis:alpine
+    container_name: hotel_management_redis_container
+    restart: always
+    ports:
+      - "6379:6379"
+    command: redis-server --save 60 1 --loglevel warning
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  postgres_data:
+  redis_data:
