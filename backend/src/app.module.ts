@@ -1,10 +1,10 @@
-import { Module } from '@nestjs/common';
+import { Inject, Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { UsersModule } from './users/users.module';
 import { BookingsModule } from './bookings/bookings.module';
 import { RoomsModule } from './rooms/rooms.module';
-import { ReviewsModule } from './reviews/reviews.module';
+import { ReviewsModule } from './reviews/reviews.module'; // Đảm bảo đúng đường dẫn
 import { AuthModule } from './auth/auth.module';
 import { PaymentsModule } from './payments/payments.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -23,37 +23,54 @@ import { RedisService } from './redis/redis.service';
 import { RedisModule } from './redis/redis.module';
 import { UploadModule } from './upload/upload.module';
 import { PasskeyModule } from './passkey/passkey.module';
-// import { HealthController } from './health/health.controller';
+import { MongooseModule } from '@nestjs/mongoose';
 
 @Module({
   imports: [
+    // 1. Config phải luôn ở đầu
     ConfigModule.forRoot({ isGlobal: true }),
+    MongooseModule.forRoot('mongodb://localhost:27017/booking_hybrid'),
+    // MongooseModule.forRootAsync({
+    //   imports: [ConfigModule],
+    //   useFactory: async (configService: ConfigService) => ({
+    //     uri: configService.get('MONGODB_URI') || 'mongodb://localhost:27017/booking_hybrid',
+    //     // Các option này Mongoose mới tự hiểu, bạn cứ để nếu muốn yên tâm
+    //     useNewUrlParser: true,
+    //     useUnifiedTopology: true,
+    //   }),
+    //   inject: [ConfigService],
+    // }),
+
     ThrottlerModule.forRoot([{
-      ttl: 60000, // 1 minute
-      limit: 10, // 10 requests per minute (default)
+      ttl: 60000,
+      limit: 10,
     }]),
+
+    // 3. Redis & Queues
+    RedisModule,
     BullModule.forRootAsync({
-      
       imports: [ConfigModule],
       useFactory: async (configService: ConfigService) => ({
         redis: {
           host: configService.get('REDIS_HOST') || 'localhost',
           port: configService.get('REDIS_PORT') || 6379,
           password: configService.get('REDIS_PASSWORD'),
-          tls:{
+          // Lưu ý: Nếu chạy Docker localhost, thường không cần TLS. 
+          // Nếu báo lỗi Redis, hãy thử comment đoạn tls bên dưới.
+          tls: {
             rejectUnauthorized: false,
           },
-          connectTimeout: 10000, // 10 seconds
+          connectTimeout: 10000,
         },
       }),
-      
       inject: [ConfigService],
-      
     }),
+
+    // 4. Các Business Modules (Đã bỏ lặp ReviewsModule và RedisModule)
     UsersModule,
     BookingsModule,
     RoomsModule,
-    ReviewsModule,
+    ReviewsModule, // Chỉ khai báo 1 lần ở đây
     AuthModule,
     PaymentsModule,
     RolesModule,
@@ -63,11 +80,13 @@ import { PasskeyModule } from './passkey/passkey.module';
     ServiceBookingsModule,
     PasskeyModule,
     PrismaModule,
+    UploadModule,
+
+    // 5. Logger
     LoggerModule.forRoot({
       pinoHttp: {
         transport: {
           targets: [
-            // Terminal output with pretty formatting
             {
               target: 'pino-pretty',
               level: 'debug',
@@ -78,7 +97,6 @@ import { PasskeyModule } from './passkey/passkey.module';
                 ignore: 'pid,hostname',
               },
             },
-            // File output for log management
             {
               target: 'pino/file',
               level: 'info',
@@ -87,7 +105,6 @@ import { PasskeyModule } from './passkey/passkey.module';
                 mkdir: true,
               },
             },
-            // Error log file
             {
               target: 'pino/file',
               level: 'error',
@@ -102,10 +119,8 @@ import { PasskeyModule } from './passkey/passkey.module';
         autoLogging: true,
       },
     }),
-    RedisModule,
-    UploadModule,
   ],
-  controllers: [AppController, /* HealthController */],
+  controllers: [AppController],
   providers: [
     AppService,
     JwtService,

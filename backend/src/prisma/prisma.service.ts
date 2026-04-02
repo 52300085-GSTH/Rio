@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 
 @Injectable()
+
 export class PrismaService
   extends PrismaClient
   implements OnModuleInit, OnModuleDestroy

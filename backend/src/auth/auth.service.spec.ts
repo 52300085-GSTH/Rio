@@ -128,7 +128,7 @@ describe('AuthService', () => {
 
       // Assert
       expect(result).toBeDefined();
-      expect(result.password).toBeUndefined();
+      expect(result).not.toHaveProperty('password');
       expect(result.email).toBe('test@example.com');
       expect(prismaService.user.findUnique).toHaveBeenCalledWith({
         where: { email: 'test@example.com' },
@@ -460,7 +460,7 @@ describe('AuthService', () => {
 
       // Assert
       expect(result).toBeDefined();
-      expect(result.password).toBeUndefined();
+      expect(result).not.toHaveProperty('password');
       expect(result.id).toBe('user-1');
       expect(result.role).toBeDefined();
       expect(result.role.permissions).toBeDefined();

@@ -37,6 +37,18 @@ services:
       timeout: 3s
       retries: 5
 
+
+  mongodb:
+    image: mongo:latest
+    container_name: hotel_management_mongo_container
+    restart: always
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+#  mongo_data là tên volume được định nghĩa ở phần volumes bên dưới, nó sẽ được Docker tự động tạo ra và gắn vào thư mục /data/db trong container MongoDB. Điều này giúp dữ liệu MongoDB được lưu trữ bền vững ngay cả khi container bị xóa hoặc khởi động lại.
 volumes:
   postgres_data:
   redis_data:
+  mongo_data:

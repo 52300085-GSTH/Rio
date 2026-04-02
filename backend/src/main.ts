@@ -30,6 +30,6 @@ async function bootstrap() {
     origin: 'http://localhost:3000', // Chỉ cho phép Next.js gọi
     credentials: true, // Cho phép gửi cookie/token
   });
-  await app.listen(process.env.PORT ?? 3001);
+  await app.listen(3001);
 }
 bootstrap();

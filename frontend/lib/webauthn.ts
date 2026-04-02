@@ -3,21 +3,18 @@
  * Handles browser-side WebAuthn operations for passkey authentication
  */
 
-// Check if browser supports WebAuthn
+// 1. Kiểm tra hỗ trợ WebAuthn
 export const isWebAuthnSupported = (): boolean => {
-  // Kiểm tra nếu không phải trình duyệt thì thoát luôn, không chạy tiếp
   if (typeof window === 'undefined') return false;
-
   return (
     typeof window.PublicKeyCredential !== 'undefined' &&
     typeof navigator.credentials !== 'undefined'
   );
 };
 
-// Check if platform authenticator is available (Face ID, Touch ID, Windows Hello)
+// 2. Kiểm tra thiết bị xác thực (FaceID, TouchID...)
 export const isPlatformAuthenticatorAvailable = async (): Promise<boolean> => {
   if (!isWebAuthnSupported()) return false;
-  
   try {
     return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
   } catch (error) {
@@ -27,10 +24,9 @@ export const isPlatformAuthenticatorAvailable = async (): Promise<boolean> => {
 };
 
 /**
- * Convert base64url string to Uint8Array
+ * Convert base64url string to Uint8Array (Sửa lỗi padding và ký tự đặc biệt)
  */
 export const base64urlToUint8Array = (base64url: string): Uint8Array => {
-  // Add padding if needed
   const padding = '='.repeat((4 - (base64url.length % 4)) % 4);
   const base64 = (base64url + padding).replace(/-/g, '+').replace(/_/g, '/');
   
@@ -59,19 +55,15 @@ export const startPasskeyRegistration = async (options: any): Promise<any> => {
     throw new Error('WebAuthn không được hỗ trợ trên trình duyệt này');
   }
 
-  // Convert base64url strings to Uint8Array
+  // Chuyển đổi các chuỗi base64url sang ArrayBuffer chính xác cho trình duyệt
   const publicKeyCredentialCreationOptions: PublicKeyCredentialCreationOptions = {
-    challenge: base64urlToUint8Array(options.challenge).buffer ,    
-    rp: options.rp,
+    ...options, // Giữ nguyên các biến khác
+    challenge: base64urlToUint8Array(options.challenge), 
     user: {
-      id: base64urlToUint8Array(options.user.id).buffer,
-      name: options.user.name,
-      displayName: options.user.displayName,
+      ...options.user,
+      id: base64urlToUint8Array(options.user.id),
     },
-    pubKeyCredParams: options.pubKeyCredParams,
-    timeout: options.timeout,
-    attestation: options.attestation,
-    authenticatorSelection: options.authenticatorSelection,
+    // Map lại danh sách ID loại trừ (nếu có)
     excludeCredentials: options.excludeCredentials?.map((cred: any) => ({
       ...cred,
       id: base64urlToUint8Array(cred.id),
@@ -83,14 +75,10 @@ export const startPasskeyRegistration = async (options: any): Promise<any> => {
       publicKey: publicKeyCredentialCreationOptions,
     }) as PublicKeyCredential;
 
-    if (!credential) {
-      throw new Error('Không thể tạo passkey');
-    }
+    if (!credential) throw new Error('Không thể tạo passkey');
 
-    // Get the response
     const response = credential.response as AuthenticatorAttestationResponse;
 
-    // Convert ArrayBuffers to base64url strings
     return {
       id: credential.id,
       rawId: uint8ArrayToBase64url(new Uint8Array(credential.rawId)),
@@ -122,17 +110,15 @@ export const startPasskeyAuthentication = async (options: any): Promise<any> => 
     throw new Error('WebAuthn không được hỗ trợ trên trình duyệt này');
   }
 
-  // Convert base64url strings to Uint8Array
   const publicKeyCredentialRequestOptions: PublicKeyCredentialRequestOptions = {
-    challenge: base64urlToUint8Array(options.challenge).buffer ,
-    timeout: options.timeout,
-    rpId: options.rpId,
+    ...options, // Giữ nguyên các biến gốc
+    challenge: base64urlToUint8Array(options.challenge),
+    // Map lại danh sách ID được phép xác thực
     allowCredentials: options.allowCredentials?.map((cred: any) => ({
-      type: 'public-key' as PublicKeyCredentialType,
+      ...cred,
       id: base64urlToUint8Array(cred.id),
-      transports: cred.transports as AuthenticatorTransport[],
+      type: 'public-key' as PublicKeyCredentialType,
     })),
-    userVerification: options.userVerification,
   };
 
   try {
@@ -140,14 +126,10 @@ export const startPasskeyAuthentication = async (options: any): Promise<any> => 
       publicKey: publicKeyCredentialRequestOptions,
     }) as PublicKeyCredential;
 
-    if (!credential) {
-      throw new Error('Không thể xác thực với passkey');
-    }
+    if (!credential) throw new Error('Không thể xác thực với passkey');
 
-    // Get the response
     const response = credential.response as AuthenticatorAssertionResponse;
 
-    // Convert ArrayBuffers to base64url strings
     return {
       id: credential.id,
       rawId: uint8ArrayToBase64url(new Uint8Array(credential.rawId)),
