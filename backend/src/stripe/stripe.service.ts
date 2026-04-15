@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { BookingStatus, RoomStatus } from '@prisma/client';
 
 @Injectable()
 export class StripeService {
@@ -20,7 +21,7 @@ export class StripeService {
     }
 
     this.stripe = new Stripe(secretKey, {
-      apiVersion: '2025-11-17.clover',
+      apiVersion: '2026-02-25.clover',
     });
   }
 
@@ -108,9 +109,14 @@ export class StripeService {
 
       this.logger.log(`Created Stripe checkout session ${session.id} for booking ${bookingId}`);
       return session;
-    } catch (error) {
-      this.logger.error(`Stripe error: ${error.message}`);
-      this.logger.error(`Stripe error details: ${JSON.stringify(error)}`);
+    } 
+    catch (error) {
+      if (error instanceof Error) {
+        this.logger.error(`Stripe error: ${error.message}`);
+      } else {
+        this.logger.error(`Stripe error: ${JSON.stringify(error)}`);
+      }
+
       throw error;
     }
   }
@@ -136,24 +142,69 @@ export class StripeService {
       return;
     }
 
-    // Update booking status to CONFIRMED
-    const updatedBooking = await this.prisma.booking.update({
-      where: { id: bookingId },
-      data: {
-        status: 'CONFIRMED',
-      },
-    });
+    const updatedBooking = await this.prisma.$transaction(async (tx) => {
+      const bookingForUpdate = await tx.booking.findUnique({
+        where: { id: bookingId },
+        include: { rooms: true },
+      });
 
-    // Create payment record
-    await this.prisma.payment.create({
-      data: {
-        bookingId: booking.id,
-        amount: booking.totalAmount,
-        method: 'CREDIT_CARD',
-        status: 'COMPLETED',
-        transactionId: session.payment_intent as string,
-        gatewayResponse: session as any,
-      },
+      if (!bookingForUpdate) {
+        throw new Error(`Booking ${bookingId} not found during confirmation`);
+      }
+
+      if (
+        bookingForUpdate.status !== BookingStatus.PENDING &&
+        bookingForUpdate.status !== BookingStatus.CONFIRMED
+      ) {
+        throw new Error(`Booking ${bookingId} is not confirmable`);
+      }
+
+      const roomIds = bookingForUpdate.rooms.map((room) => room.roomId);
+
+      if (roomIds.length > 0) {
+        await tx.room.updateMany({
+          where: {
+            id: { in: roomIds },
+            status: RoomStatus.LOCKED,
+            lockedByUserId: bookingForUpdate.userId,
+          },
+          data: {
+            status: RoomStatus.BOOKED,
+            lockedByUserId: null,
+            lockTime: null,
+            expiryTime: null,
+          },
+        });
+      }
+
+      await tx.roomHold.updateMany({
+        where: {
+          roomId: { in: roomIds },
+          userId: bookingForUpdate.userId,
+          status: { in: ['ACTIVE', 'CONSUMED'] },
+        },
+        data: { status: 'BOOKED' },
+      });
+
+      const confirmedBooking = await tx.booking.update({
+        where: { id: bookingId },
+        data: {
+          status: BookingStatus.CONFIRMED,
+        },
+      });
+
+      await tx.payment.create({
+        data: {
+          bookingId: bookingForUpdate.id,
+          amount: bookingForUpdate.totalAmount,
+          method: 'CREDIT_CARD',
+          status: 'COMPLETED',
+          transactionId: session.payment_intent as string,
+          gatewayResponse: session as any,
+        },
+      });
+
+      return confirmedBooking;
     });
 
     this.logger.log(`Payment successful for booking ${bookingId}`);

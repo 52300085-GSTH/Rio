@@ -2,7 +2,6 @@ import {
   Controller,
   Post,
   Body,
-  ParseIntPipe,
   Get,
   Param,
   Query,
@@ -17,14 +16,25 @@ export class RoomHoldsController {
   // ✅ Tạo hold
   @Post()
   async create(
-    @Body('userId', ParseIntPipe) userId: number,
+    @Body('userId') userId: string,
     @Body('roomId') roomId: string,
+    @Body('checkInDate') checkInDate?: string,
+    @Body('checkOutDate') checkOutDate?: string,
   ) {
-    if (!roomId) {
-      throw new BadRequestException('roomId is required');
+    if (!roomId || !userId) {
+      throw new BadRequestException('userId and roomId are required');
     }
 
-    return this.service.createHold(String(userId), roomId);
+    if (!checkInDate || !checkOutDate) {
+      throw new BadRequestException('checkInDate and checkOutDate are required');
+    }
+
+    return this.service.createHold(
+      String(userId),
+      roomId,
+      new Date(checkInDate),
+      new Date(checkOutDate),
+    );
   }
 
   // ✅ Check availability theo room + date
@@ -39,4 +49,12 @@ export class RoomHoldsController {
 
     return this.service.getAvailability(roomId, date);
   }
+  @Post('room-status')
+  getRoomStatus(@Body() body: any) {
+  const { checkInDate, checkOutDate } = body;
+  return this.service.getRoomStatus(
+    new Date(checkInDate),
+    new Date(checkOutDate),
+  );
+}
 }

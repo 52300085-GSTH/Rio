@@ -128,6 +128,9 @@ model Room {
   roomNumber String        @unique @map("room_number")
   floor      Int
   status     RoomStatus    @default(AVAILABLE)
+  lockedByUserId String?   @map("locked_by_user_id")
+  lockTime      DateTime?  @map("lock_time")
+  expiryTime    DateTime?  @map("expiry_time")
   typeId     String        @map("type_id")
   notes      String?
   createdAt  DateTime      @default(now()) @map("created_at")
@@ -192,6 +195,7 @@ model Booking {
   payments        Payment[]
   review          Review?
   serviceBookings ServiceBooking[]
+
 
   @@index([bookingCode])
   @@index([userId])
@@ -448,10 +452,13 @@ enum Provider {
 
 enum RoomStatus {
   AVAILABLE
+  LOCKED
+  BOOKED
   OCCUPIED
   MAINTENANCE
   CLEANING
   OUT_OF_ORDER
+
 }
 
 enum BookingStatus {
@@ -526,12 +533,14 @@ model ServiceLock {
 }
 
 model RoomHold {
-  id        String   @id @default(uuid())
-  userId    String
-  roomId    String
-  status    String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+  id            String   @id @default(uuid())
+  userId        String
+  roomId        String
+  status        String
+  checkInDate   DateTime
+  checkOutDate  DateTime
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
 
   room Room @relation(fields: [roomId], references: [id])
   user User @relation(fields: [userId], references: [id])

@@ -16,6 +16,7 @@ import {
 } from './dto/booking.dto';
 import { differenceInDays } from 'date-fns';
 import { RoomHoldsService } from '../room-holds/room-hold.service';
+import { RoomStatus, BookingStatus } from '@prisma/client';
 @Injectable()
 export class BookingsService {
   constructor(private prisma: PrismaService, private roomHoldsService: RoomHoldsService) { }
@@ -24,6 +25,7 @@ export class BookingsService {
    * Check room availability for given dates
    */
 async checkAvailability(dto: CheckAvailabilityDto) {
+  await this.roomHoldsService.cleanupExpiredLocks();
   // 1. Phân tách và đảm bảo dữ liệu không bị undefined
   // Dùng tên biến linh hoạt để khớp cả 'checkIn' hoặc 'checkInDate'
   const { roomTypeId } = dto;
@@ -54,7 +56,7 @@ async checkAvailability(dto: CheckAvailabilityDto) {
   // LẤY DANH SÁCH PHÒNG
   // ========================
   const where: any = {
-    status: { in: ['AVAILABLE', 'CLEANING'] },
+    status: { in: [RoomStatus.AVAILABLE, RoomStatus.CLEANING] }
   };
 
   if (roomTypeId) {
@@ -74,7 +76,7 @@ async checkAvailability(dto: CheckAvailabilityDto) {
     this.prisma.bookingRoom.findMany({
       where: {
         booking: {
-          status: { in: ['CONFIRMED', 'CHECKED_IN', 'PENDING'] },
+          status: { in: [BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN, BookingStatus.PENDING] },
           AND: [
             { checkInDate: { lt: end } },
             { checkOutDate: { gt: start } },
@@ -85,7 +87,7 @@ async checkAvailability(dto: CheckAvailabilityDto) {
     }),
     this.prisma.roomHold.findMany({
       where: {
-        status: 'ACTIVE',
+      status: 'ACTIVE',
         expiresAt: { gt: new Date() },
       },
       select: { roomId: true },
@@ -204,257 +206,285 @@ async checkAvailability(dto: CheckAvailabilityDto) {
     };
   }
 
+  
   /**
    * Create a new booking
    */
-async create(createBookingDto: CreateBookingDto) {
-  const {
-    userId,
-    roomIds,
-    checkInDate,
-    checkOutDate,
-    guestName,
-    guestEmail,
-    guestPhone,
-    guestIdNumber,
-    numberOfGuests,
-    specialRequests,
-    promotionCode,
-    bookingSource,
-  } = createBookingDto;
-
-  // ========================
-  // 1. VALIDATE DATE
-  // ========================
-  if (checkOutDate <= checkInDate) {
-    throw new BadRequestException('Ngày trả phòng phải sau ngày nhận phòng');
-  }
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  if (checkInDate < today) {
-    throw new BadRequestException(
-      'Ngày nhận phòng không được là ngày trong quá khứ',
-    );
-  }
-
-  // ========================
-  // 2. CHECK USER
-  // ========================
-  const user = await this.prisma.user.findUnique({
-    where: { id: userId },
-  });
-
-  if (!user) {
-    throw new NotFoundException('Không tìm thấy người dùng');
-  }
-
-  // ========================
-  // 3. TRANSACTION CORE
-  // ========================
-  return this.prisma.$transaction(async (tx) => {
-    // ========================
-    // 4. CHECK + LOCK ROOM
-    // ========================
-    for (const roomId of roomIds) {
-      // lock row
-      await this.prisma.room.findMany({
-        where: { id: roomId },
-        include: { roomType: true },
-      });
-
-      const room = await tx.room.findUnique({
-        where: { id: roomId },
-      });
-
-      if (!room) {
-        throw new NotFoundException(`Không tìm thấy phòng ${roomId}`);
-      }
-
-      // ========================
-      // 5. CHECK HOLD (TRONG TX)
-      // ========================
-      const hold = await tx.roomHold.findFirst({
-        where: {
-          roomId,
-          userId,
-          status: 'ACTIVE',
-          expiresAt: {
-            gt: new Date(),
-          },
-        },
-      });
-
-      if (!hold) {
-        throw new BadRequestException(
-          `Phòng ${roomId} chưa được giữ hoặc hold đã hết hạn`,
-        );
-      }
-
-      // ========================
-      // 6. CHECK BOOKING CONFLICT
-      // ========================
-      const conflicting = await tx.bookingRoom.findFirst({
-        where: {
-          roomId,
-          booking: {
-            status: { in: ['CONFIRMED', 'CHECKED_IN', 'PENDING'] },
-            OR: [
-              {
-                AND: [
-                  { checkInDate: { lt: checkOutDate } },
-                  { checkOutDate: { gt: checkInDate } },
-                ],
-              },
-            ],
-          },
-        },
-      });
-
-      if (conflicting) {
-        throw new ConflictException(
-          `Phòng ${room.roomNumber} đã được đặt`,
-        );
-      }
-    }
-
-    // ========================
-    // 7. CALCULATE PRICE
-    // ========================
-    const pricing = await this.calculatePrice(
+  async create(createBookingDto: CreateBookingDto) {
+    const {
+      userId,
       roomIds,
       checkInDate,
       checkOutDate,
+      guestName,
+      guestEmail,
+      guestPhone,
+      guestIdNumber,
+      numberOfGuests,
+      specialRequests,
       promotionCode,
-    );
+      bookingSource,
+    } = createBookingDto;
 
     // ========================
-    // 8. GENERATE BOOKING CODE
+    // 1. VALIDATE DATE
     // ========================
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const count = await tx.booking.count({
-      where: {
-        bookingCode: {
-          startsWith: `BK${dateStr}`,
-        },
-      },
-    });
+    const checkIn = new Date(checkInDate);
+    const checkOut = new Date(checkOutDate);
+    if (checkOut <= checkIn) {
+      throw new BadRequestException('Ngày trả phòng phải sau ngày nhận phòng');
+    }
 
-    const bookingCode = `BK${dateStr}${String(count + 1).padStart(3, '0')}`;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
 
-    // ========================
-    // 9. CREATE BOOKING
-    // ========================
-    const booking = await tx.booking.create({
-      data: {
-        bookingCode,
-        userId,
-        guestName,
-        guestEmail,
-        guestPhone,
-        guestIdNumber,
-        checkInDate,
-        checkOutDate,
-        numberOfGuests,
-        numberOfNights: pricing.numberOfNights,
-        subtotal: pricing.subtotal,
-        taxAmount: pricing.taxAmount,
-        serviceCharge: pricing.serviceCharge,
-        discountAmount: pricing.discountAmount,
-        totalAmount: pricing.totalAmount,
-        paidAmount: 0,
-        status: 'PENDING',
-        specialRequests,
-        bookingSource,
-      },
-    });
-
-    // ========================
-    // 10. CREATE BOOKING ROOMS
-    // ========================
-    for (const rp of pricing.roomPrices) {
-      await tx.bookingRoom.create({
-        data: {
-          bookingId: booking.id,
-          roomId: rp.roomId,
-          pricePerNight: rp.pricePerNight,
-          numberOfNights: rp.nights,
-          totalPrice: rp.total,
-        },
-      });
+    if (checkIn < today) {
+      throw new BadRequestException(
+        'Ngày nhận phòng không được là ngày trong quá khứ',
+      );
     }
 
     // ========================
-    // 11. UPDATE ROOM STATUS
+    // 2. CHECK USER
     // ========================
-    await tx.room.updateMany({
-      where: { id: { in: roomIds } },
-      data: { status: 'OCCUPIED' },
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
     });
 
-    // ========================
-    // 12. RELEASE HOLD (TRONG TX)
-    // ========================
-    await tx.roomHold.updateMany({
-      where: {
-        userId: String(userId),
-        roomId: { in: roomIds },
-        status: 'ACTIVE',
-      },
-      data: {
-        status: 'EXPIRED',
-      },
-    });
+    if (!user) {
+      throw new NotFoundException('Không tìm thấy người dùng');
+    }
 
     // ========================
-    // 13. RETURN FULL BOOKING
+    // 3. TRANSACTION CORE
     // ========================
-    return tx.booking.findUnique({
-      where: { id: booking.id },
-      include: {
-        user: true,
-        rooms: {
-          include: {
-            room: {
-              include: {
-                roomType: true,
+    return this.prisma.$transaction(async (tx) => {
+
+      // ========================
+      // 4. LOOP CHECK ROOMS
+      // ========================
+      for (const roomId of roomIds) {
+
+        //  1. LOCK ROOM
+        await tx.$queryRaw`
+          SELECT id FROM "rooms"
+          WHERE id = ${roomId}
+          FOR UPDATE
+        `;
+
+        // 2. LOCK BOOKING_ROOMS (NGAY ĐÂY)
+        await tx.$queryRaw`
+          SELECT id FROM "booking_rooms"
+          WHERE "roomId" = ${roomId}
+          FOR UPDATE
+        `;
+
+        // 3. LOCK ROOM_HOLDS (NGAY ĐÂY)
+        await tx.$queryRaw`
+          SELECT id FROM "room_holds"
+          WHERE "roomId" = ${roomId}
+          FOR UPDATE
+        `;
+        //LẤY ROOM SAU KHI LOCK
+        const room = await tx.room.findUnique({
+          where: { id: roomId },
+        });
+        if (!room) {
+          throw new NotFoundException(`Không tìm thấy phòng ${roomId}`);
+        }
+        if (room.status !== RoomStatus.LOCKED || room.lockedByUserId !== userId) {
+          throw new ConflictException(
+            `Phòng ${room.roomNumber} không khả dụng`,
+          );
+        }
+        // 🔥 DOUBLE CHECK BOOKING (PESSIMISTIC LOCK FINAL)
+        const overlappingBooking = await tx.bookingRoom.findFirst({
+          where: {
+            roomId,
+            booking: {
+              status: {
+                in: [
+                  BookingStatus.PENDING,
+                  BookingStatus.CONFIRMED,
+                  BookingStatus.CHECKED_IN,
+                ],
+              },
+              AND: [
+                { checkInDate: { lt: checkOut } },
+                { checkOutDate: { gt: checkIn } },
+              ],
+            },
+          },
+        });
+
+        if (overlappingBooking) {
+          throw new ConflictException(
+            `Phòng ${room.roomNumber} vừa bị người khác đặt (race condition)`,
+          );
+        }
+        
+        
+        
+
+
+
+
+        // ========================
+        // CHECK HOLD (QUAN TRỌNG NHẤT)
+        // ========================
+        const hold = await tx.roomHold.findFirst({
+          where: {
+            roomId,
+            userId,
+            status: 'ACTIVE',
+            expiresAt: { gt: new Date() },
+            AND: [
+              {
+                checkInDate: { lt: checkOut },
+                checkOutDate: { gt: checkIn },
+              },
+            ],
+          },
+        });
+
+        if (!hold) {
+          throw new BadRequestException(
+            `Phòng ${room.roomNumber} chưa được giữ hoặc hold hết hạn`,
+          );
+        }
+      }
+      // ========================
+      // 7. CALCULATE PRICE
+      // ========================
+      const pricing = await this.calculatePrice(
+        roomIds,
+        checkInDate,
+        checkOutDate,
+        promotionCode,
+      );
+
+      // ========================
+      // 8. GENERATE BOOKING CODE
+      // ========================
+      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const count = await tx.booking.count({
+        where: {
+          bookingCode: {
+            startsWith: `BK${dateStr}`,
+          },
+        },
+      });
+
+      const bookingCode = `BK${dateStr}${String(count + 1).padStart(3, '0')}`;
+
+      // ========================
+      // 9. CREATE BOOKING
+      // ========================
+      const booking = await tx.booking.create({
+        data: {
+          bookingCode,
+          userId,
+          guestName,
+          guestEmail,
+          guestPhone,
+          guestIdNumber,
+          checkInDate,
+          checkOutDate,
+          numberOfGuests,
+          numberOfNights: pricing.numberOfNights,
+          subtotal: pricing.subtotal,
+          taxAmount: pricing.taxAmount,
+          serviceCharge: pricing.serviceCharge,
+          discountAmount: pricing.discountAmount,
+          totalAmount: pricing.totalAmount,
+          paidAmount: 0,
+          status: BookingStatus.PENDING,
+          specialRequests,
+          bookingSource,
+        },
+      });
+
+      // ========================
+      // 10. CREATE BOOKING ROOMS
+      // ========================
+      for (const rp of pricing.roomPrices) {
+        await tx.bookingRoom.create({
+          data: {
+            bookingId: booking.id,
+            roomId: rp.roomId,
+            pricePerNight: rp.pricePerNight,
+            numberOfNights: rp.nights,
+            totalPrice: rp.total,
+          },
+        });
+      }
+
+      // ========================
+      // 11. UPDATE ROOM STATUS
+      // ========================
+      await tx.room.updateMany({
+        where: { id: { in: roomIds }, lockedByUserId: userId, status: RoomStatus.LOCKED },
+        data: { status: RoomStatus.LOCKED },
+      });
+
+      // ========================
+      // 12. RELEASE HOLD (THEO DATE RANGE) 🔥 FIX
+      // ========================
+      await tx.roomHold.updateMany({
+        where: {
+          userId: String(userId),
+          roomId: { in: roomIds },
+          status: 'ACTIVE',
+          AND: [
+            {
+              checkInDate: { lt: checkOut },
+              checkOutDate: { gt: checkIn},
+            },
+          ],
+        },
+        data: {
+          status: 'CONSUMED',
+        },
+      });
+
+      // ========================
+      // 13. RETURN FULL BOOKING
+      // ========================
+      return tx.booking.findUnique({
+        where: { id: booking.id },
+        include: {
+          user: true,
+          rooms: {
+            include: {
+              room: {
+                include: {
+                  roomType: true,
+                },
               },
             },
           },
         },
-      },
+      });
     });
-  });
-}
-
-  async holdRooms(userId: string, roomIds: string[]) {
-  const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 phút
-
-  // Check xem phòng có đang bị hold không
-  const existingHolds = await this.prisma.roomHold.findMany({
-    where: {
-      roomId: { in: roomIds },
-      expiresAt: { gt: new Date() },
-    },
-  });
-
-  if (existingHolds.length > 0) {
-    throw new ConflictException('Phòng đang được người khác giữ');
   }
 
-  // Tạo hold
-  await this.prisma.roomHold.createMany({
-    data: roomIds.map((roomId) => ({
-      roomId,
-      userId: String(userId),
-      expiresAt,
-      status: 'ACTIVE',
-    })),
-  });
+  async holdRooms(
+    userId: string,
+    roomIds: string[],
+    checkInDate: Date,
+    checkOutDate: Date,
+  ) {
+    for (const roomId of roomIds) {
+      await this.roomHoldsService.createHold(
+        String(userId),
+        roomId,
+        checkInDate,
+        checkOutDate,
+      );
+    }
 
-  return { message: 'Đã giữ phòng trong 15 phút' };
-}
+    return { message: 'Đã khóa phòng 5 phút' };
+  }
   /**
    * Find all bookings with filters
    */
@@ -574,7 +604,7 @@ async create(createBookingDto: CreateBookingDto) {
   async update(id: string, updateBookingDto: UpdateBookingDto) {
     const booking = await this.findOne(id);
 
-    if (booking.status !== 'PENDING') {
+    if (booking.status !== BookingStatus.PENDING) {
       throw new BadRequestException(
         'Chỉ có thể cập nhật đặt phòng ở trạng thái PENDING',
       );
@@ -594,7 +624,7 @@ async create(createBookingDto: CreateBookingDto) {
             roomId,
             bookingId: { not: id }, // Exclude current booking
             booking: {
-              status: { in: ['CONFIRMED', 'CHECKED_IN', 'PENDING'] },
+              status: { in: [BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN, BookingStatus.PENDING] },
               OR: [
                 {
                   AND: [
@@ -688,12 +718,12 @@ async create(createBookingDto: CreateBookingDto) {
 
     // Validate status transitions
     const validTransitions: Record<string, string[]> = {
-      PENDING: ['CONFIRMED', 'CANCELLED'],
-      CONFIRMED: ['CHECKED_IN', 'CANCELLED'],
-      CHECKED_IN: ['CHECKED_OUT'],
-      CHECKED_OUT: [],
-      CANCELLED: [],
-      NO_SHOW: [],
+      [BookingStatus.PENDING]: [BookingStatus.CONFIRMED, BookingStatus.CANCELLED],
+      [BookingStatus.CONFIRMED]: [BookingStatus.CHECKED_IN, BookingStatus.CANCELLED],
+      [BookingStatus.CHECKED_IN]: [BookingStatus.CHECKED_OUT],
+      [BookingStatus.CHECKED_OUT]: [],
+      [BookingStatus.CANCELLED]: [],
+      [BookingStatus.NO_SHOW]: [],
     };
 
     if (!validTransitions[booking.status].includes(status)) {
@@ -709,29 +739,29 @@ async create(createBookingDto: CreateBookingDto) {
       };
 
       // Handle status-specific logic
-      if (status === 'CHECKED_OUT') {
+      if (status === BookingStatus.CHECKED_OUT) {
         updateData.checkOutTime = new Date();
 
         // Update rooms to CLEANING
         const roomIds = booking.rooms.map((br) => br.roomId);
         await tx.room.updateMany({
           where: { id: { in: roomIds } },
-          data: { status: 'CLEANING' },
+          data: { status: RoomStatus.CLEANING },
         });
       }
 
-      if (status === 'CANCELLED') {
+      if (status === BookingStatus.CANCELLED) {
         updateData.cancelledAt = new Date();
 
         // Update rooms back to AVAILABLE
         const roomIds = booking.rooms.map((br) => br.roomId);
         await tx.room.updateMany({
           where: { id: { in: roomIds } },
-          data: { status: 'AVAILABLE' },
+          data: { status: RoomStatus.AVAILABLE },
         });
       }
 
-      if (status === 'CHECKED_IN') {
+      if (status === BookingStatus.CHECKED_IN) {
         updateData.checkInTime = new Date();
       }
 
@@ -774,7 +804,12 @@ async create(createBookingDto: CreateBookingDto) {
     }
 
     // Check if booking can be cancelled
-    if (!['PENDING', 'CONFIRMED'].includes(booking.status)) {
+    const allowedStatuses: BookingStatus[] = [
+      BookingStatus.PENDING,
+      BookingStatus.CONFIRMED,
+    ];
+
+    if (!allowedStatuses.includes(booking.status)) {
       throw new BadRequestException(
         'Chỉ có thể hủy đặt phòng ở trạng thái PENDING hoặc CONFIRMED',
       );
@@ -785,7 +820,7 @@ async create(createBookingDto: CreateBookingDto) {
       const serviceBookings = await tx.serviceBooking.findMany({
         where: {
           bookingId: id,
-          status: { in: ['PENDING', 'CONFIRMED'] },
+          status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED] },
         },
       });
 
@@ -794,7 +829,7 @@ async create(createBookingDto: CreateBookingDto) {
         await tx.serviceBooking.update({
           where: { id: sb.id },
           data: {
-            status: 'CANCELLED',
+            status: BookingStatus.CANCELLED,
             cancelledAt: new Date(),
             cancelReason: 'Room booking cancelled',
           },
@@ -811,7 +846,7 @@ async create(createBookingDto: CreateBookingDto) {
       const updatedBooking = await tx.booking.update({
         where: { id },
         data: {
-          status: 'CANCELLED',
+          status: BookingStatus.CANCELLED,
           cancelledAt: new Date(),
           cancelledBy: userId,
           cancelReason: dto.cancelReason,
@@ -841,7 +876,7 @@ async create(createBookingDto: CreateBookingDto) {
       const roomIds = booking.rooms.map((br) => br.roomId);
       await tx.room.updateMany({
         where: { id: { in: roomIds } },
-        data: { status: 'AVAILABLE' },
+        data: { status: RoomStatus.AVAILABLE },
       });
 
       return updatedBooking;
@@ -858,7 +893,7 @@ async create(createBookingDto: CreateBookingDto) {
     const serviceBookings = await this.prisma.serviceBooking.findMany({
       where: {
         bookingId: id,
-        status: { notIn: ['CANCELLED'] },
+        status: { notIn: [BookingStatus.CANCELLED] },
       },
       include: {
         service: {
