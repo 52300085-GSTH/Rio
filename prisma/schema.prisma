@@ -15,12 +15,4 @@ model Room {
   holds RoomHold[]
 }
 
-model RoomHold {
-  id        String   @id @default(uuid())
-  userId    Int
-  roomId    String
-  status    String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
-  room      Room     @relation(fields: [roomId], references: [id])
-}
+

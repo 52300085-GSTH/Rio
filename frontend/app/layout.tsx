@@ -6,7 +6,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { LayoutWrapper } from "@/components/common/layout-wrapper";
 import { Providers } from "@/components/providers";
-
+import bookingPage  from "@/features/booking/bookingPage";
 
 const fontSans = Be_Vietnam_Pro({
   subsets: ["latin"],

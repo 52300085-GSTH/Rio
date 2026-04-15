@@ -1,3 +1,4 @@
+import axios from "axios";
 import { api } from "./api";
 import { Booking, CreateBookingDto, UpdateBookingDto } from "@/types/booking";
 
@@ -92,4 +93,13 @@ export const bookingsApi = {
     });
     return response.data;
   },
+
+  holdRooms(data: {
+    userId: string;
+    roomIds: string[];
+    checkInDate: string;
+    checkOutDate: string;
+  }) {
+    return api.post('/bookings/hold-rooms', data);
+  }
 };

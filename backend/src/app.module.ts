@@ -24,6 +24,8 @@ import { RedisModule } from './redis/redis.module';
 import { UploadModule } from './upload/upload.module';
 import { PasskeyModule } from './passkey/passkey.module';
 import { MongooseModule } from '@nestjs/mongoose';
+import { RoomHoldsModule } from './room-holds/room-hold.module';
+import { ScheduleModule } from '@nestjs/schedule';
 
 @Module({
   imports: [
@@ -40,7 +42,10 @@ import { MongooseModule } from '@nestjs/mongoose';
     //   }),
     //   inject: [ConfigService],
     // }),
-
+    ScheduleModule.forRoot(),
+    RoomHoldsModule,
+    
+    // 2. Throttler (Giới hạn 10 requests/phút cho tất cả endpoints)
     ThrottlerModule.forRoot([{
       ttl: 60000,
       limit: 10,

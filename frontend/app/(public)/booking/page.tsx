@@ -156,6 +156,13 @@ function BookingContent() {
             // Get the first available room ID
             const selectedRoomId = availability.availableRooms[0].id;
 
+            //  HOLD ROOM TRƯỚC KHI BOOK
+            await bookingsApi.holdRooms({
+            userId: user.id,
+            roomIds: [selectedRoomId],
+            checkInDate: checkInDate.toISOString(),
+            checkOutDate: checkOutDate.toISOString(),
+            });
             // Step 2: Create booking with PENDING status
             const bookingData = {
                 userId: user.id,

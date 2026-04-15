@@ -12,6 +12,7 @@ import { Booking, BookingStatus } from "@/types/booking";
 import { bookingsApi } from "@/services/bookings.api";
 import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
+import { getAvailability } from '@/services/roomHoldService';
 
 export default function AdminBookingsPage() {
     const queryClient = useQueryClient();
