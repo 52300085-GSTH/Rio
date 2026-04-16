@@ -28,6 +28,28 @@ export const getStatusConfig = (status: RoomStatus) => {
                 softBg: "bg-red-50 dark:bg-red-900/10",
                 iconColor: "text-red-500"
             };
+        case "LOCKED":
+            return {
+                label: "Dang giu",
+                actionLabel: "Force Unlock",
+                variant: "warning",
+                className: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400",
+                borderColor: "border-l-yellow-500",
+                textColor: "text-yellow-700",
+                softBg: "bg-yellow-50 dark:bg-yellow-900/10",
+                iconColor: "text-yellow-500",
+            };
+        case "BOOKED":
+            return {
+                label: "Da dat",
+                actionLabel: "Da dat",
+                variant: "secondary",
+                className: "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400",
+                borderColor: "border-l-indigo-500",
+                textColor: "text-indigo-700",
+                softBg: "bg-indigo-50 dark:bg-indigo-900/10",
+                iconColor: "text-indigo-500",
+            };
         case "CLEANING":
             return {
                 label: "Đang dọn",
@@ -94,6 +116,8 @@ export const formatCurrency = (amount: number) => {
 
 export const statusOptions: { value: RoomStatus; label: string }[] = [
     { value: "AVAILABLE", label: "Trống" },
+    { value: "LOCKED", label: "Dang giu" },
+    { value: "BOOKED", label: "Da dat" },
     { value: "OCCUPIED", label: "Đang sử dụng" },
     { value: "CLEANING", label: "Đang dọn" },
     { value: "MAINTENANCE", label: "Bảo trì" },

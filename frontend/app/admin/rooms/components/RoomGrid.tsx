@@ -35,6 +35,7 @@ interface RoomGridProps {
     onView?: (room: Room) => void;
     onEdit?: (room: Room) => void;
     onDelete?: (room: Room) => void;
+    onForceUnlock?: (room: Room) => void;
 }
 
 interface RoomCardProps {
@@ -42,6 +43,7 @@ interface RoomCardProps {
     onView?: (room: Room) => void;
     onEdit?: (room: Room) => void;
     onDelete?: (room: Room) => void;
+    onForceUnlock?: (room: Room) => void;
 }
 
 function RoomCardSkeleton() {
@@ -67,7 +69,7 @@ function RoomCardSkeleton() {
     );
 }
 
-function RoomCard({ room, onView, onEdit, onDelete }: RoomCardProps) {
+function RoomCard({ room, onView, onEdit, onDelete, onForceUnlock }: RoomCardProps) {
     const statusConfig = getStatusConfig(room.status);
     const roomType = room.roomType;
 
@@ -154,11 +156,19 @@ function RoomCard({ room, onView, onEdit, onDelete }: RoomCardProps) {
                     <Button
                         className={`w-full shadow-sm ${room.status === 'AVAILABLE'
                                 ? 'bg-green-600 hover:bg-green-700 text-white'
+                                : room.status === 'LOCKED'
+                                    ? 'bg-yellow-600 hover:bg-yellow-700 text-white'
                                 : room.status === 'OCCUPIED'
                                     ? 'bg-red-600 hover:bg-red-700 text-white'
                                     : 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
                             }`}
-                        onClick={() => onView?.(room)} // Placeholder for specific actions
+                        onClick={() => {
+                            if (room.status === "LOCKED" && onForceUnlock) {
+                                onForceUnlock(room);
+                                return;
+                            }
+                            onView?.(room);
+                        }}
                     >
                         {statusConfig.actionLabel}
                     </Button>
@@ -210,6 +220,7 @@ export function RoomGrid({
     onView,
     onEdit,
     onDelete,
+    onForceUnlock,
 }: RoomGridProps) {
     // Calculate pagination
     const totalItems = rooms.length;
@@ -251,6 +262,7 @@ export function RoomGrid({
                         onView={onView}
                         onEdit={onEdit}
                         onDelete={onDelete}
+                        onForceUnlock={onForceUnlock}
                     />
                 ))}
             </div>

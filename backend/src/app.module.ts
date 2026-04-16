@@ -1,4 +1,4 @@
-import { Inject, Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { UsersModule } from './users/users.module';
@@ -19,7 +19,6 @@ import { LoggerModule } from 'nestjs-pino';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtService } from './jwt/jwt.service';
-import { RedisService } from './redis/redis.service';
 import { RedisModule } from './redis/redis.module';
 import { UploadModule } from './upload/upload.module';
 import { PasskeyModule } from './passkey/passkey.module';
@@ -129,7 +128,6 @@ import { ScheduleModule } from '@nestjs/schedule';
   providers: [
     AppService,
     JwtService,
-    RedisService,
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,

@@ -7,11 +7,16 @@ import {
 import { BookingStatus, RoomStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { Cron } from '@nestjs/schedule';
+import { RedisService } from 'src/redis/redis.service';
 @Injectable()
 export class RoomHoldsService {
   private static readonly LOCK_MINUTES = 10;
+  private static readonly HOLD_LOCK_SECONDS = 5;
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private redisService: RedisService,
+  ) {}
 
   private getLockExpiry(now = new Date()) {
     return new Date(now.getTime() + RoomHoldsService.LOCK_MINUTES * 60 * 1000);
@@ -51,7 +56,21 @@ export class RoomHoldsService {
       throw new BadRequestException('checkOutDate must be after checkInDate');
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const redisLockKey = `room-hold:create:${roomId}`;
+    const lockAcquired = await this.redisService.setLock(
+      redisLockKey,
+      userId,
+      RoomHoldsService.HOLD_LOCK_SECONDS,
+    );
+
+    if (!lockAcquired) {
+      throw new ConflictException(
+        'Room is being processed by another booking request',
+      );
+    }
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
       const now = new Date();
       const expiresAt = this.getLockExpiry(now);
 
@@ -141,7 +160,10 @@ export class RoomHoldsService {
           expiresAt,
         },
       });
-    });
+      });
+    } finally {
+      await this.redisService.releaseLock(redisLockKey);
+    }
   }
 
   async getAvailability(roomId: string, date: string) {
@@ -227,11 +249,13 @@ export class RoomHoldsService {
           },
         ],
       },
-      select: { roomId: true },
+      select: { roomId: true, userId: true, expiresAt: true },
     });
 
     const bookedSet = new Set(bookings.map((b) => b.roomId));
-    const lockedSet = new Set(holds.map((h) => h.roomId));
+    const holdMap = new Map(
+      holds.map((h) => [h.roomId, { userId: h.userId, expiresAt: h.expiresAt }]),
+    );
 
     // 4. Map trạng thái
     return rooms.map((room) => {
@@ -239,19 +263,65 @@ export class RoomHoldsService {
 
       if (bookedSet.has(room.id)) {
         status = 'BOOKED';
-      } else if (lockedSet.has(room.id)) {
+      } else if (holdMap.has(room.id)) {
         status = 'LOCKED';
       }
+
+      const roomHold = holdMap.get(room.id);
 
       return {
         roomId: room.id,
         roomNumber: room.roomNumber,
         status,
-        lockedByUserId: room.lockedByUserId,
+        lockedByUserId: roomHold?.userId ?? room.lockedByUserId,
         lockTime: room.lockTime,
-        expiryTime: room.expiryTime,
+        expiryTime: roomHold?.expiresAt ?? room.expiryTime,
       };
     });
+  }
+
+  async getAdminDashboardStats() {
+    await this.cleanupExpiredLocks();
+
+    const [totalRooms, availableRooms, lockedRooms] = await Promise.all([
+      this.prisma.room.count(),
+      this.prisma.room.count({ where: { status: RoomStatus.AVAILABLE } }),
+      this.prisma.room.count({ where: { status: RoomStatus.LOCKED } }),
+    ]);
+
+    return {
+      totalRooms,
+      availableRooms,
+      lockedRooms,
+    };
+  }
+
+  async forceUnlockRoom(roomId: string) {
+    await this.prisma.$transaction([
+      this.prisma.roomHold.updateMany({
+        where: {
+          roomId,
+          status: 'ACTIVE',
+        },
+        data: {
+          status: 'RELEASED',
+        },
+      }),
+      this.prisma.room.update({
+        where: { id: roomId },
+        data: {
+          status: RoomStatus.AVAILABLE,
+          lockedByUserId: null,
+          lockTime: null,
+          expiryTime: null,
+        },
+      }),
+    ]);
+
+    return {
+      roomId,
+      unlocked: true,
+    };
   }
 
   async releaseHold(userId: string, roomId: string) {

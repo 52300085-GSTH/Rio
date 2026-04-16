@@ -28,6 +28,12 @@ export function RoomStatsCards({ rooms }: RoomStatsCardsProps) {
             bg: "bg-amber-50 dark:bg-amber-950/30",
         },
         {
+            label: "Dang giu",
+            value: rooms.filter((r) => r.status === "LOCKED").length,
+            color: "text-yellow-600",
+            bg: "bg-yellow-50 dark:bg-yellow-950/30",
+        },
+        {
             label: "Bảo trì",
             value: rooms.filter((r) => r.status === "MAINTENANCE").length,
             color: "text-red-600",
@@ -36,7 +42,7 @@ export function RoomStatsCards({ rooms }: RoomStatsCardsProps) {
     ];
 
     return (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
             {stats.map((stat, index) => (
                 <Card key={index} className={`border-0 shadow-md rounded-xl ${stat.bg}`}>
                     <CardContent className="p-4 text-center">

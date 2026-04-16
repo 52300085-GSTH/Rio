@@ -1,30 +1,57 @@
-// frontend/services/roomHoldService.ts
+import { api } from "./api";
 
-const API = 'http://localhost:3000';
+export type BookingRoomStatus = "AVAILABLE" | "LOCKED" | "BOOKED";
 
-export const createHold = async (
-  userId: string,
-  roomId: string,
-  checkInDate: string,
-  checkOutDate: string
-) => {
-  const res = await fetch(`${API}/room-holds`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ userId, roomId, checkInDate, checkOutDate }),
-  });
+export interface RoomStatusDto {
+  roomId: string;
+  roomNumber: string;
+  status: BookingRoomStatus;
+  lockedByUserId?: string | null;
+  expiryTime?: string | null;
+}
 
-  if (!res.ok) throw new Error('Hold failed');
+export interface DashboardStatsDto {
+  totalRooms: number;
+  availableRooms: number;
+  lockedRooms: number;
+}
 
-  return res.json();
-};
+export const roomHoldService = {
+  createHold: async (
+    userId: string,
+    roomId: string,
+    checkInDate: string,
+    checkOutDate: string
+  ) => {
+    const response = await api.post("/room-holds", {
+      userId,
+      roomId,
+      checkInDate,
+      checkOutDate,
+    });
+    return response.data;
+  },
 
-export const getAvailability = async (roomId: string, date: string) => {
-  const res = await fetch(
-    `${API}/room-holds/rooms/${roomId}/availability?date=${date}`
-  );
+  getRoomStatus: async (
+    checkInDate: string,
+    checkOutDate: string
+  ): Promise<RoomStatusDto[]> => {
+    const response = await api.post<RoomStatusDto[]>("/room-holds/room-status", {
+      checkInDate,
+      checkOutDate,
+    });
+    return response.data;
+  },
 
-  return res.json();
+  getDashboardStats: async (): Promise<DashboardStatsDto> => {
+    const response = await api.get<DashboardStatsDto>(
+      "/room-holds/admin/dashboard-stats"
+    );
+    return response.data;
+  },
+
+  forceUnlockRoom: async (roomId: string) => {
+    const response = await api.post(`/room-holds/admin/rooms/${roomId}/force-unlock`);
+    return response.data;
+  },
 };

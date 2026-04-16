@@ -27,7 +27,7 @@ import { ThemeToggle } from "@/components/common/theme-toggle";
 const navItems = [
     {
         title: "Dashboard",
-        href: "/admin",
+        href: "/admin/dashboard",
         icon: LayoutDashboard,
     },
     {
@@ -102,7 +102,7 @@ export default function AdminLayout({
             return;
         }
 
-        const allowedRoles = ["ADMIN", "MANAGER", "RECEPTIONIST", "HOUSEKEEPING"];
+        const allowedRoles = ["ADMIN"];
         if (user?.role?.name && !allowedRoles.includes(user.role.name)) {
             toast.error("Bạn không có quyền truy cập trang này");
             router.push("/");

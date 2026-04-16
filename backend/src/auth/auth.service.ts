@@ -50,6 +50,7 @@ export class AuthService {
       sub: user.id,
       email: user.email,
       roleId: user.roleId,
+      role: user.role?.name,
     };
 
     return {

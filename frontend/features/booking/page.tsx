@@ -1,36 +1,29 @@
-"use client"; // 🔥 QUAN TRỌNG
+"use client";
 
-import { useEffect, useState } from "react";
-
-type Room = {
-  roomId: string;
-  roomNumber: string;
-  status: "AVAILABLE" | "LOCKED" | "BOOKED";
-  lockedByUserId?: string | null;
-  expiryTime?: string | null;
-};
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { roomHoldService, RoomStatusDto } from "@/services/roomHoldService";
+import { useAuthStore } from "@/stores/auth.store";
 
 export default function BookingPage() {
+  const { user, isAuthenticated } = useAuthStore();
   const [checkInDate, setCheckInDate] = useState<string>("");
   const [checkOutDate, setCheckOutDate] = useState<string>("");
-  const [rooms, setRooms] = useState<Room[]>([]);
-  const [selectedRooms, setSelectedRooms] = useState<string[]>([]);
+  const [rooms, setRooms] = useState<RoomStatusDto[]>([]);
   const [now, setNow] = useState<number>(Date.now());
-  const currentUserId = "1";
+  const [isLoading, setIsLoading] = useState(false);
+
+  const currentUserId = user?.id ?? "";
 
   const fetchRoomStatus = async () => {
     if (!checkInDate || !checkOutDate) return;
-
-    const res = await fetch("http://localhost:3001/room-holds/room-status", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ checkInDate, checkOutDate }),
-    });
-
-    const data = await res.json();
-    setRooms(data);
+    setIsLoading(true);
+    try {
+      const data = await roomHoldService.getRoomStatus(checkInDate, checkOutDate);
+      setRooms(data);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -44,31 +37,36 @@ export default function BookingPage() {
 
   useEffect(() => {
     if (!checkInDate || !checkOutDate) return;
-    const refresh = window.setInterval(() => fetchRoomStatus(), 15000);
+    const refresh = window.setInterval(() => fetchRoomStatus(), 5000);
     return () => window.clearInterval(refresh);
   }, [checkInDate, checkOutDate]);
 
-  const handleSelectRoom = async (room: Room) => {
-    await fetch("http://localhost:3001/room-holds", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        userId: 1,
-        roomId: room.roomId,
-        checkInDate,
-        checkOutDate,
-      }),
-    });
+  const handleSelectRoom = async (room: RoomStatusDto) => {
+    if (!isAuthenticated || !user) {
+      toast.error("Vui long dang nhap de giu phong");
+      return;
+    }
 
-    setSelectedRooms((prev) => [...prev, room.roomId]);
-    fetchRoomStatus();
+    try {
+      await roomHoldService.createHold(
+        user.id,
+        room.roomId,
+        checkInDate,
+        checkOutDate
+      );
+      toast.success(`Da giu phong ${room.roomNumber} trong 10 phut`);
+      fetchRoomStatus();
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || "Khong the giu phong");
+    }
   };
 
   const getRemaining = (expiryTime?: string | null) => {
     if (!expiryTime) return 0;
-    return Math.max(0, Math.floor((new Date(expiryTime).getTime() - now) / 1000));
+    return Math.max(
+      0,
+      Math.floor((new Date(expiryTime).getTime() - now) / 1000)
+    );
   };
 
   const formatRemaining = (seconds: number) => {
@@ -77,61 +75,86 @@ export default function BookingPage() {
     return `${mins}:${secs.toString().padStart(2, "0")}`;
   };
 
+  const myHold = useMemo(
+    () => rooms.find((room) => room.lockedByUserId === currentUserId),
+    [rooms, currentUserId]
+  );
+
+  const myHoldRemaining = getRemaining(myHold?.expiryTime);
+
   return (
-    <div style={{ padding: 20 }}>
-      <h2>Đặt phòng</h2>
+    <div className="p-6 space-y-6">
+      <div>
+        <h2 className="text-2xl font-bold">Dat phong theo thoi gian thuc</h2>
+        <p className="text-sm text-muted-foreground">
+          Click vao phong de tao hold 10 phut truoc khi thanh toan.
+        </p>
+      </div>
 
-      <input type="date" onChange={(e) => setCheckInDate(e.target.value)} />
-      <input type="date" onChange={(e) => setCheckOutDate(e.target.value)} />
+      {myHold && myHoldRemaining > 0 && (
+        <div className="rounded-lg border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm">
+          Ban co <strong>{formatRemaining(myHoldRemaining)}</strong> de hoan tat
+          thanh toan cho phong {myHold.roomNumber}.
+        </div>
+      )}
 
-      <div style={{ marginTop: 20 }}>
+      <div className="flex gap-3">
+        <input
+          className="border rounded px-3 py-2"
+          type="date"
+          value={checkInDate}
+          onChange={(e) => setCheckInDate(e.target.value)}
+        />
+        <input
+          className="border rounded px-3 py-2"
+          type="date"
+          value={checkOutDate}
+          onChange={(e) => setCheckOutDate(e.target.value)}
+        />
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {rooms.map((room) => {
-          const isSelected = selectedRooms.includes(room.roomId);
           const isLockedByCurrentUser =
             room.status === "LOCKED" && room.lockedByUserId === currentUserId;
           const isLockedByOther =
             room.status === "LOCKED" && !isLockedByCurrentUser;
           const remainingSeconds = getRemaining(room.expiryTime);
 
-          let background = "#ffffff";
-          if (room.status === "BOOKED") background = "#d1d5db";
-          else if (isLockedByOther) background = "#e5e7eb";
-          else if (room.status === "LOCKED") background = "#fef3c7";
-          else if (isSelected) background = "#16a34a";
+          let className = "border-green-500 bg-green-50";
+          let label = "Trong";
+
+          if (room.status === "BOOKED") {
+            className = "border-slate-400 bg-slate-200";
+            label = "Da dat";
+          } else if (isLockedByOther) {
+            className = "border-slate-400 bg-slate-300";
+            label = "Dang co nguoi chon";
+          } else if (room.status === "LOCKED") {
+            className = "border-yellow-500 bg-yellow-100";
+            label = "Dang giu";
+          }
 
           return (
             <button
               key={room.roomId}
               onClick={() => handleSelectRoom(room)}
               disabled={room.status === "BOOKED" || isLockedByOther}
-              title={isLockedByOther ? "Đang được giữ bởi người khác" : undefined}
-              style={{
-                margin: 10,
-                padding: 15,
-                borderRadius: 8,
-                minWidth: 120,
-                opacity: room.status === "BOOKED" || isLockedByOther ? 0.75 : 1,
-                background,
-                border:
-                  room.status === "AVAILABLE"
-                    ? "1px solid #16a34a"
-                    : room.status === "LOCKED"
-                    ? "1px solid #f59e0b"
-                    : "1px solid #9ca3af",
-                color: isSelected ? "#ffffff" : "#111827",
-                cursor: room.status === "BOOKED" || isLockedByOther ? "not-allowed" : "pointer",
-              }}
+              className={`rounded-lg border p-3 text-left ${className} disabled:cursor-not-allowed`}
             >
-              {room.roomNumber}
+              <div className="font-semibold">Phong {room.roomNumber}</div>
+              <div className="text-xs mt-1">{label}</div>
               {isLockedByCurrentUser && remainingSeconds > 0 && (
-                <div style={{ fontSize: 12, marginTop: 6 }}>
-                  Giữ chỗ còn: {formatRemaining(remainingSeconds)}
+                <div className="text-xs mt-1">
+                  Con lai: {formatRemaining(remainingSeconds)}
                 </div>
               )}
             </button>
           );
         })}
       </div>
+
+      {isLoading && <p className="text-xs text-muted-foreground">Dang cap nhat...</p>}
     </div>
   );
 }

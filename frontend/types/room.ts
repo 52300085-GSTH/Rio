@@ -1,4 +1,4 @@
-export type RoomStatus = 'AVAILABLE' | 'OCCUPIED' | 'MAINTENANCE' | 'CLEANING' | 'OUT_OF_ORDER';
+export type RoomStatus = 'AVAILABLE' | 'LOCKED' | 'BOOKED' | 'OCCUPIED' | 'MAINTENANCE' | 'CLEANING' | 'OUT_OF_ORDER';
 export type BedType = 'SINGLE' | 'DOUBLE' | 'QUEEN' | 'KING' | 'TWIN';
 
 export interface RoomType {
@@ -34,6 +34,9 @@ export interface Room {
   roomNumber: string;
   floor: number;
   status: RoomStatus;
+  lockedByUserId?: string | null;
+  lockTime?: string | null;
+  expiryTime?: string | null;
   typeId: string;
   roomType?: RoomType;
   notes?: string;

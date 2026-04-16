@@ -20,6 +20,14 @@ interface AuthState {
   clearError: () => void;
 }
 
+const setAuthCookie = (token: string) => {
+  document.cookie = `auth_token=${token}; path=/; max-age=${7 * 24 * 60 * 60}; SameSite=Lax`;
+};
+
+const clearAuthCookie = () => {
+  document.cookie = "auth_token=; path=/; max-age=0; SameSite=Lax";
+};
+
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
@@ -37,6 +45,7 @@ export const useAuthStore = create<AuthState>()(
 
           // Store token in localStorage
           localStorage.setItem('auth_token', response.access_token);
+          setAuthCookie(response.access_token);
 
           set({
             user: response.user,
@@ -67,6 +76,7 @@ export const useAuthStore = create<AuthState>()(
 
           // Store token in localStorage
           localStorage.setItem('auth_token', response.access_token);
+          setAuthCookie(response.access_token);
 
           set({
             user: response.user,
@@ -91,6 +101,7 @@ export const useAuthStore = create<AuthState>()(
 
       logout: () => {
         localStorage.removeItem('auth_token');
+        clearAuthCookie();
         set({
           user: null,
           token: null,
@@ -106,6 +117,7 @@ export const useAuthStore = create<AuthState>()(
           set({ isAuthenticated: false });
           return;
         }
+        setAuthCookie(token);
 
         try {
           set({ isLoading: true });
@@ -136,6 +148,7 @@ export const useAuthStore = create<AuthState>()(
 
       setToken: (token: string) => {
         localStorage.setItem('auth_token', token);
+        setAuthCookie(token);
         set({ token, isAuthenticated: true });
       },
 

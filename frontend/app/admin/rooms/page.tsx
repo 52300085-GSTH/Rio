@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { roomsApi } from "@/services/rooms.api";
 import { Room, RoomStatus } from "@/types/room";
+import { roomHoldService } from "@/services/roomHoldService";
 import {
     RoomStatsCards,
     RoomFilters,
@@ -35,6 +36,15 @@ const defaultEditRoom: EditRoomData = {
 };
 
 export default function AdminRoomsPage() {
+    const statusDate = (() => {
+        const today = new Date();
+        const tomorrow = new Date(today);
+        tomorrow.setDate(today.getDate() + 1);
+        return {
+            checkInDate: today.toISOString().split("T")[0],
+            checkOutDate: tomorrow.toISOString().split("T")[0],
+        };
+    })();
     const queryClient = useQueryClient();
     const [searchQuery, setSearchQuery] = useState("");
     const [typeFilter, setTypeFilter] = useState("all");
@@ -67,6 +77,12 @@ export default function AdminRoomsPage() {
         queryFn: () => roomsApi.getRoomTypes(),
     });
     const roomTypes = roomTypesData?.data || [];
+
+    const { data: bookingStatuses = [] } = useQuery({
+        queryKey: ["admin-room-status", statusDate.checkInDate, statusDate.checkOutDate],
+        queryFn: () => roomHoldService.getRoomStatus(statusDate.checkInDate, statusDate.checkOutDate),
+        refetchInterval: 10000,
+    });
 
     // Create room mutation
     const createMutation = useMutation({
@@ -116,8 +132,34 @@ export default function AdminRoomsPage() {
         },
     });
 
+    const forceUnlockMutation = useMutation({
+        mutationFn: roomHoldService.forceUnlockRoom,
+        onSuccess: () => {
+            toast.success("Da mo khoa phong thanh cong");
+            queryClient.invalidateQueries({ queryKey: ["rooms"] });
+            queryClient.invalidateQueries({ queryKey: ["admin-room-status"] });
+        },
+        onError: (error: any) => {
+            toast.error("Khong the force unlock phong", {
+                description: error.response?.data?.message || error.message,
+            });
+        },
+    });
+
+    const statusMap = new Map(bookingStatuses.map((s) => [s.roomId, s]));
+    const roomsWithLiveStatus = rooms.map((room) => {
+        const statusItem = statusMap.get(room.id);
+        if (!statusItem) return room;
+        return {
+            ...room,
+            status: statusItem.status as RoomStatus,
+            lockedByUserId: statusItem.lockedByUserId ?? room.lockedByUserId,
+            expiryTime: statusItem.expiryTime ?? room.expiryTime,
+        };
+    });
+
     // Filter rooms
-    const filteredRooms = rooms.filter((room) => {
+    const filteredRooms = roomsWithLiveStatus.filter((room) => {
         const matchesSearch = room.roomNumber
             .toLowerCase()
             .includes(searchQuery.toLowerCase());
@@ -258,6 +300,7 @@ export default function AdminRoomsPage() {
                 onView={setViewingRoom}
                 onEdit={handleOpenEdit}
                 onDelete={setDeletingRoom}
+                onForceUnlock={(room) => forceUnlockMutation.mutate(room.id)}
             />
 
             {/* Edit Room Dialog */}

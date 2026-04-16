@@ -6,8 +6,12 @@ import {
   Param,
   Query,
   BadRequestException,
+  UseGuards,
 } from '@nestjs/common';
 import { RoomHoldsService } from './room-hold.service';
+import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/auth/guards/roles.guard';
+import { Roles } from 'src/auth/decorators/roles.decorator';
 
 @Controller('room-holds')
 export class RoomHoldsController {
@@ -51,10 +55,24 @@ export class RoomHoldsController {
   }
   @Post('room-status')
   getRoomStatus(@Body() body: any) {
-  const { checkInDate, checkOutDate } = body;
-  return this.service.getRoomStatus(
-    new Date(checkInDate),
-    new Date(checkOutDate),
-  );
-}
+    const { checkInDate, checkOutDate } = body;
+    return this.service.getRoomStatus(
+      new Date(checkInDate),
+      new Date(checkOutDate),
+    );
+  }
+
+  @Get('admin/dashboard-stats')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  getAdminDashboardStats() {
+    return this.service.getAdminDashboardStats();
+  }
+
+  @Post('admin/rooms/:id/force-unlock')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  forceUnlockRoom(@Param('id') roomId: string) {
+    return this.service.forceUnlockRoom(roomId);
+  }
 }
