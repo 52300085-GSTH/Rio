@@ -9,7 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { Cron } from '@nestjs/schedule';
 @Injectable()
 export class RoomHoldsService {
-  private static readonly LOCK_MINUTES = 5;
+  private static readonly LOCK_MINUTES = 10;
 
   constructor(private prisma: PrismaService) {}
 
@@ -70,17 +70,8 @@ export class RoomHoldsService {
         throw new NotFoundException('Room not found');
       }
 
-      if (room.status === RoomStatus.BOOKED || room.status === RoomStatus.OCCUPIED) {
-        throw new ConflictException('Room is already booked');
-      }
-
-      if (
-        room.status === RoomStatus.LOCKED &&
-        room.expiryTime &&
-        room.expiryTime > now &&
-        room.lockedByUserId !== userId
-      ) {
-        throw new ConflictException('Room is locked by another user');
+      if (room.status !== RoomStatus.AVAILABLE) {
+        throw new ConflictException('Room must be available to be locked');
       }
 
       const overlappingBooking = await tx.bookingRoom.findFirst({

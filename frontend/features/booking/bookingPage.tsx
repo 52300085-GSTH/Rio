@@ -1,3 +1,4 @@
+"use client";
 
 import { useEffect, useState } from "react";
 
@@ -5,6 +6,8 @@ type Room = {
   roomId: string;
   roomNumber: string;
   status: "AVAILABLE" | "LOCKED" | "BOOKED";
+  lockedByUserId?: string | null;
+  expiryTime?: string | null;
 };
 
 export default function BookingPage() {
@@ -12,12 +15,13 @@ export default function BookingPage() {
   const [checkOutDate, setCheckOutDate] = useState<string>("");
   const [rooms, setRooms] = useState<Room[]>([]);
   const [selectedRooms, setSelectedRooms] = useState<string[]>([]);
+  const [now, setNow] = useState<number>(Date.now());
+  const currentUserId = "1";
 
-  // 🔥 gọi API
   const fetchRoomStatus = async () => {
     if (!checkInDate || !checkOutDate) return;
 
-    const res = await fetch("http://localhost:3000/room-holds/room-status", {
+    const res = await fetch("http://localhost:3001/room-holds/room-status", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -29,14 +33,23 @@ export default function BookingPage() {
     setRooms(data);
   };
 
-  // auto gọi khi chọn ngày
   useEffect(() => {
     fetchRoomStatus();
   }, [checkInDate, checkOutDate]);
 
-  // 🔥 chọn phòng
+  useEffect(() => {
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(tick);
+  }, []);
+
+  useEffect(() => {
+    if (!checkInDate || !checkOutDate) return;
+    const refresh = window.setInterval(() => fetchRoomStatus(), 15000);
+    return () => window.clearInterval(refresh);
+  }, [checkInDate, checkOutDate]);
+
   const handleSelectRoom = async (room: Room) => {
-    await fetch("http://localhost:3000/room-holds", {
+    await fetch("http://localhost:3001/room-holds", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -53,6 +66,17 @@ export default function BookingPage() {
     fetchRoomStatus();
   };
 
+  const getRemaining = (expiryTime?: string | null) => {
+    if (!expiryTime) return 0;
+    return Math.max(0, Math.floor((new Date(expiryTime).getTime() - now) / 1000));
+  };
+
+  const formatRemaining = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${secs.toString().padStart(2, "0")}`;
+  };
+
   return (
     <div style={{ padding: 20 }}>
       <h2>Đặt phòng</h2>
@@ -65,25 +89,47 @@ export default function BookingPage() {
       <div style={{ marginTop: 20 }}>
         {rooms.map((room) => {
           const isSelected = selectedRooms.includes(room.roomId);
+          const isLockedByCurrentUser =
+            room.status === "LOCKED" && room.lockedByUserId === currentUserId;
+          const isLockedByOther =
+            room.status === "LOCKED" && !isLockedByCurrentUser;
+          const remainingSeconds = getRemaining(room.expiryTime);
+
+          let background = "#ffffff";
+          if (room.status === "BOOKED") background = "#d1d5db";
+          else if (isLockedByOther) background = "#e5e7eb";
+          else if (room.status === "LOCKED") background = "#fef3c7";
+          else if (isSelected) background = "#16a34a";
 
           return (
             <button
               key={room.roomId}
               onClick={() => handleSelectRoom(room)}
-              disabled={room.status === "BOOKED"}
+              disabled={room.status === "BOOKED" || isLockedByOther}
+              title={isLockedByOther ? "Đang được giữ bởi người khác" : undefined}
               style={{
                 margin: 10,
                 padding: 15,
-                opacity: room.status === "LOCKED" ? 0.4 : 1,
-                background:
-                  room.status === "BOOKED"
-                    ? "gray"
-                    : isSelected
-                    ? "green"
-                    : "white",
+                borderRadius: 8,
+                minWidth: 120,
+                opacity: room.status === "BOOKED" || isLockedByOther ? 0.75 : 1,
+                background,
+                border:
+                  room.status === "AVAILABLE"
+                    ? "1px solid #16a34a"
+                    : room.status === "LOCKED"
+                    ? "1px solid #f59e0b"
+                    : "1px solid #9ca3af",
+                color: isSelected ? "#ffffff" : "#111827",
+                cursor: room.status === "BOOKED" || isLockedByOther ? "not-allowed" : "pointer",
               }}
             >
               {room.roomNumber}
+              {isLockedByCurrentUser && remainingSeconds > 0 && (
+                <div style={{ fontSize: 12, marginTop: 6 }}>
+                  Giữ chỗ còn: {formatRemaining(remainingSeconds)}
+                </div>
+              )}
             </button>
           );
         })}
