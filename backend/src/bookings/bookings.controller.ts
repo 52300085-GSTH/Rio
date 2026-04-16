@@ -137,4 +137,13 @@ export class BookingsController {
   remove(@Param('id') id: string) {
     return this.bookingsService.remove(id);
   }
+  @Post('hold-rooms')
+  holdRooms(@Body() body: any) {
+    return this.bookingsService.holdRooms(
+      body.userId,
+      body.roomIds,
+      new Date(body.checkInDate),
+      new Date(body.checkOutDate),
+    );
+  }
 }

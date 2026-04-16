@@ -16,6 +16,7 @@ import {
 } from './dto/booking.dto';
 import { differenceInDays } from 'date-fns';
 import { RoomHoldsService } from '../room-holds/room-hold.service';
+import { check } from 'zod';
 import { RoomStatus, BookingStatus } from '@prisma/client';
 @Injectable()
 export class BookingsService {
@@ -25,7 +26,6 @@ export class BookingsService {
    * Check room availability for given dates
    */
 async checkAvailability(dto: CheckAvailabilityDto) {
-  await this.roomHoldsService.cleanupExpiredLocks();
   // 1. Phân tách và đảm bảo dữ liệu không bị undefined
   // Dùng tên biến linh hoạt để khớp cả 'checkIn' hoặc 'checkInDate'
   const { roomTypeId } = dto;
@@ -56,7 +56,7 @@ async checkAvailability(dto: CheckAvailabilityDto) {
   // LẤY DANH SÁCH PHÒNG
   // ========================
   const where: any = {
-    status: { in: [RoomStatus.AVAILABLE, RoomStatus.CLEANING] }
+    status: { in: [RoomStatus.AVAILABLE, RoomStatus.CLEANING] }  
   };
 
   if (roomTypeId) {
@@ -87,10 +87,15 @@ async checkAvailability(dto: CheckAvailabilityDto) {
     }),
     this.prisma.roomHold.findMany({
       where: {
-      status: 'ACTIVE',
+        status: 'ACTIVE',
         expiresAt: { gt: new Date() },
+        AND: [
+          {
+            checkInDate: { lt: end },
+            checkOutDate: { gt: start },
+          },
+        ],
       },
-      select: { roomId: true },
     }),
   ]);
 
@@ -292,7 +297,10 @@ async checkAvailability(dto: CheckAvailabilityDto) {
         if (!room) {
           throw new NotFoundException(`Không tìm thấy phòng ${roomId}`);
         }
-        if (room.status !== RoomStatus.LOCKED || room.lockedByUserId !== userId) {
+        if (
+          room.status !== RoomStatus.AVAILABLE &&
+          room.status !== RoomStatus.CLEANING
+        ) {
           throw new ConflictException(
             `Phòng ${room.roomNumber} không khả dụng`,
           );
@@ -423,8 +431,8 @@ async checkAvailability(dto: CheckAvailabilityDto) {
       // 11. UPDATE ROOM STATUS
       // ========================
       await tx.room.updateMany({
-        where: { id: { in: roomIds }, lockedByUserId: userId, status: RoomStatus.LOCKED },
-        data: { status: RoomStatus.LOCKED },
+        where: { id: { in: roomIds } },
+        data: { status: RoomStatus.OCCUPIED },
       });
 
       // ========================
@@ -443,7 +451,7 @@ async checkAvailability(dto: CheckAvailabilityDto) {
           ],
         },
         data: {
-          status: 'CONSUMED',
+          status: 'EXPIRED',
         },
       });
 
@@ -474,16 +482,39 @@ async checkAvailability(dto: CheckAvailabilityDto) {
     checkInDate: Date,
     checkOutDate: Date,
   ) {
-    for (const roomId of roomIds) {
-      await this.roomHoldsService.createHold(
-        String(userId),
-        roomId,
-        checkInDate,
-        checkOutDate,
-      );
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+    // Check conflict HOLD theo DATE RANGE
+    const existingHolds = await this.prisma.roomHold.findMany({
+      where: {
+        roomId: { in: roomIds },
+        status: 'ACTIVE',
+        expiresAt: { gt: new Date() },
+        AND: [
+          {
+            checkInDate: { lt: checkOutDate },
+            checkOutDate: { gt: checkInDate },
+          },
+        ],
+      },
+    });
+
+    if (existingHolds.length > 0) {
+      throw new ConflictException('Phòng đang được giữ');
     }
 
-    return { message: 'Đã khóa phòng 5 phút' };
+    await this.prisma.roomHold.createMany({
+      data: roomIds.map((roomId) => ({
+        roomId,
+        userId: String(userId),
+        expiresAt,
+        checkInDate,
+        checkOutDate,
+        status: 'ACTIVE',
+      })),
+    });
+
+    return { message: 'Đã giữ phòng 15 phút' };
   }
   /**
    * Find all bookings with filters

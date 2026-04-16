@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
+import { RoomStatus } from '@prisma/client';
 
 @Injectable()
 export class RoomHoldsCronService {
@@ -11,24 +12,26 @@ export class RoomHoldsCronService {
   async handleExpiredHolds() {
     const now = new Date();
 
-    const expiredHolds = await this.prisma.roomHold.findMany({
-      where: {
-        expiresAt: {
-          lt: now,
+    await this.prisma.$transaction([
+      this.prisma.roomHold.updateMany({
+        where: {
+          expiresAt: { lte: now },
+          status: 'ACTIVE',
         },
-        status: 'ACTIVE',
-      },
-    });
-
-    if (expiredHolds.length === 0) return;
-
-    for (const hold of expiredHolds) {
-      await this.prisma.roomHold.update({
-        where: { id: hold.id },
         data: { status: 'EXPIRED' },
-      });
-    }
-
-    console.log(`Expired holds cleaned: ${expiredHolds.length}`);
+      }),
+      this.prisma.room.updateMany({
+        where: {
+          status: RoomStatus.LOCKED,
+          expiryTime: { lte: now },
+        },
+        data: {
+          status: RoomStatus.AVAILABLE,
+          lockedByUserId: null,
+          lockTime: null,
+          expiryTime: null,
+        },
+      }),
+    ]);
   }
 }

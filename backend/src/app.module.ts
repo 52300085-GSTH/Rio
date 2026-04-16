@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Inject, Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { UsersModule } from './users/users.module';
@@ -16,16 +16,17 @@ import { ServiceBookingsModule } from './service-bookings/service-bookings.modul
 import { BullModule } from '@nestjs/bull';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { LoggerModule } from 'nestjs-pino';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtService } from './jwt/jwt.service';
+import { RedisService } from './redis/redis.service';
 import { RedisModule } from './redis/redis.module';
 import { UploadModule } from './upload/upload.module';
 import { PasskeyModule } from './passkey/passkey.module';
 import { MongooseModule } from '@nestjs/mongoose';
 import { RoomHoldsModule } from './room-holds/room-hold.module';
 import { ScheduleModule } from '@nestjs/schedule';
-
+import { ThrottlerGuard } from '@nestjs/throttler';
 @Module({
   imports: [
     // 1. Config phải luôn ở đầu
@@ -128,6 +129,7 @@ import { ScheduleModule } from '@nestjs/schedule';
   providers: [
     AppService,
     JwtService,
+    RedisService,
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
