@@ -1,10 +1,10 @@
-import { Inject, Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { UsersModule } from './users/users.module';
 import { BookingsModule } from './bookings/bookings.module';
 import { RoomsModule } from './rooms/rooms.module';
-import { ReviewsModule } from './reviews/reviews.module'; // Đảm bảo đúng đường dẫn
+import { ReviewsModule } from './reviews/reviews.module';
 import { AuthModule } from './auth/auth.module';
 import { PaymentsModule } from './payments/payments.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -16,39 +16,27 @@ import { ServiceBookingsModule } from './service-bookings/service-bookings.modul
 import { BullModule } from '@nestjs/bull';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { LoggerModule } from 'nestjs-pino';
-import { ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
-import { JwtService } from './jwt/jwt.service';
-import { RedisService } from './redis/redis.service';
+import { JwtService } from './jwt/jwt.service'; // Đảm bảo folder này tồn tại
 import { RedisModule } from './redis/redis.module';
 import { UploadModule } from './upload/upload.module';
 import { PasskeyModule } from './passkey/passkey.module';
 import { MongooseModule } from '@nestjs/mongoose';
 import { RoomHoldsModule } from './room-holds/room-hold.module';
 import { ScheduleModule } from '@nestjs/schedule';
-import { ThrottlerGuard } from '@nestjs/throttler';
+
 @Module({
   imports: [
-    // 1. Config phải luôn ở đầu
+    // 1. Config & Database
     ConfigModule.forRoot({ isGlobal: true }),
     MongooseModule.forRoot('mongodb://localhost:27017/booking_hybrid'),
-    // MongooseModule.forRootAsync({
-    //   imports: [ConfigModule],
-    //   useFactory: async (configService: ConfigService) => ({
-    //     uri: configService.get('MONGODB_URI') || 'mongodb://localhost:27017/booking_hybrid',
-    //     // Các option này Mongoose mới tự hiểu, bạn cứ để nếu muốn yên tâm
-    //     useNewUrlParser: true,
-    //     useUnifiedTopology: true,
-    //   }),
-    //   inject: [ConfigService],
-    // }),
     ScheduleModule.forRoot(),
-    RoomHoldsModule,
     
-    // 2. Throttler (Giới hạn 10 requests/phút cho tất cả endpoints)
+    // 2. Throttler (Nâng giới hạn để tránh bị block khi test)
     ThrottlerModule.forRoot([{
       ttl: 60000,
-      limit: 10,
+      limit: 60, 
     }]),
 
     // 3. Redis & Queues
@@ -60,22 +48,17 @@ import { ThrottlerGuard } from '@nestjs/throttler';
           host: configService.get('REDIS_HOST') || 'localhost',
           port: configService.get('REDIS_PORT') || 6379,
           password: configService.get('REDIS_PASSWORD'),
-          // Lưu ý: Nếu chạy Docker localhost, thường không cần TLS. 
-          // Nếu báo lỗi Redis, hãy thử comment đoạn tls bên dưới.
-          tls: {
-            rejectUnauthorized: false,
-          },
-          connectTimeout: 10000,
+          // CHÚ Ý: Đã xóa đoạn TLS để chạy ổn định ở Local
         },
       }),
       inject: [ConfigService],
     }),
 
-    // 4. Các Business Modules (Đã bỏ lặp ReviewsModule và RedisModule)
+    // 4. Business Modules
     UsersModule,
     BookingsModule,
     RoomsModule,
-    ReviewsModule, // Chỉ khai báo 1 lần ở đây
+    ReviewsModule,
     AuthModule,
     PaymentsModule,
     RolesModule,
@@ -86,6 +69,7 @@ import { ThrottlerGuard } from '@nestjs/throttler';
     PasskeyModule,
     PrismaModule,
     UploadModule,
+    RoomHoldsModule,
 
     // 5. Logger
     LoggerModule.forRoot({
@@ -95,33 +79,16 @@ import { ThrottlerGuard } from '@nestjs/throttler';
             {
               target: 'pino-pretty',
               level: 'debug',
-              options: {
-                colorize: true,
-                singleLine: true,
-                translateTime: 'SYS:standard',
-                ignore: 'pid,hostname',
-              },
+              options: { colorize: true, singleLine: true },
             },
             {
               target: 'pino/file',
               level: 'info',
-              options: {
-                destination: './logs/app.log',
-                mkdir: true,
-              },
-            },
-            {
-              target: 'pino/file',
-              level: 'error',
-              options: {
-                destination: './logs/error.log',
-                mkdir: true,
-              },
+              options: { destination: './logs/app.log', mkdir: true },
             },
           ],
         },
         level: process.env.NODE_ENV !== 'production' ? 'debug' : 'info',
-        autoLogging: true,
       },
     }),
   ],
@@ -129,7 +96,7 @@ import { ThrottlerGuard } from '@nestjs/throttler';
   providers: [
     AppService,
     JwtService,
-    RedisService,
+    // Đã xóa RedisService vì đã có trong RedisModule
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,

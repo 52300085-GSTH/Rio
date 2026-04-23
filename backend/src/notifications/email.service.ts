@@ -26,12 +26,18 @@ export class EmailService {
       this.transporter = nodemailer.createTransport({
         host: this.configService.get<string>('MAIL_HOST'),
         port: this.configService.get<number>('MAIL_PORT'),
-        secure: false, // true for 465, false for other ports
+        secure: false,
         auth: {
           user: this.configService.get<string>('MAIL_USER'),
           pass: this.configService.get<string>('MAIL_PASSWORD'),
         },
+        tls: {
+          rejectUnauthorized: false,
+        },
       });
+      this.logger.log('Email transporter configured successfully');
+    } else {
+      this.logger.warn('Email notifications are DISABLED (set ENABLE_EMAIL_NOTIFICATIONS=true to enable)');
     }
   }
 
@@ -68,16 +74,22 @@ export class EmailService {
   }
 
   async sendBookingConfirmation(booking: any): Promise<void> {
+    // Lấy tên phòng từ relation data (nếu có)
+    const roomNames = booking.rooms
+      ?.map((br: any) => br.room?.roomType?.name || br.room?.roomNumber || '')
+      .filter(Boolean)
+      .join(', ') || '';
+
     const context = {
       guestName: booking.guestName,
       bookingCode: booking.bookingCode,
-      checkInDate: new Date(booking.checkInDate).toLocaleDateString('en-US', {
+      checkInDate: new Date(booking.checkInDate).toLocaleDateString('vi-VN', {
         weekday: 'long',
         year: 'numeric',
         month: 'long',
         day: 'numeric',
       }),
-      checkOutDate: new Date(booking.checkOutDate).toLocaleDateString('en-US', {
+      checkOutDate: new Date(booking.checkOutDate).toLocaleDateString('vi-VN', {
         weekday: 'long',
         year: 'numeric',
         month: 'long',
@@ -85,13 +97,14 @@ export class EmailService {
       }),
       numberOfGuests: booking.numberOfGuests,
       numberOfNights: booking.numberOfNights,
-      totalAmount: Number(booking.totalAmount).toFixed(2),
+      totalAmount: Number(booking.totalAmount).toLocaleString('vi-VN') + ' VND',
+      roomNames,
       dashboardUrl: `${this.configService.get<string>('FRONTEND_URL')}/dashboard/bookings`,
     };
 
     await this.sendEmail({
       to: booking.guestEmail,
-      subject: `Booking Confirmation - ${booking.bookingCode}`,
+      subject: `✅ Xác nhận đặt phòng - ${booking.bookingCode}`,
       template: 'booking-confirmation',
       context,
     });
@@ -131,6 +144,29 @@ export class EmailService {
       to: booking.guestEmail,
       subject: `Reminder: Check-in Today - ${booking.bookingCode}`,
       template: 'booking-reminder',
+      context,
+    });
+  }
+
+  /**
+   * Send notification to admin about new booking
+   */
+  async notifyAdminNewBooking(booking: any): Promise<void> {
+    const adminEmail = this.configService.get<string>('ADMIN_EMAIL') || this.configService.get<string>('MAIL_FROM');
+    
+    const context = {
+      guestName: booking.guestName,
+      bookingCode: booking.bookingCode,
+      checkInDate: new Date(booking.checkInDate).toLocaleDateString('vi-VN'),
+      checkOutDate: new Date(booking.checkOutDate).toLocaleDateString('vi-VN'),
+      totalAmount: Number(booking.totalAmount).toLocaleString('vi-VN') + ' VND',
+      adminUrl: `${this.configService.get<string>('FRONTEND_URL')}/admin/bookings`,
+    };
+
+    await this.sendEmail({
+      to: adminEmail,
+      subject: `[NEW BOOKING] ${booking.bookingCode} - ${booking.guestName}`,
+      template: 'admin-new-booking',
       context,
     });
   }

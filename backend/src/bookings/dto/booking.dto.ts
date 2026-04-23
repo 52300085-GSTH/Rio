@@ -9,6 +9,7 @@ export const BookingStatusEnum = z.enum([
   'CHECKED_OUT',
   'CANCELLED',
   'NO_SHOW',
+  'EXPIRED',
 ]);
 
 export const BookingSourceEnum = z.enum([
@@ -88,6 +89,7 @@ export const CheckAvailabilitySchema = z.object({
     .positive()
     .default(1)
     .optional(),
+  userId: z.string().uuid().optional(),
 });
 
 export class CheckAvailabilityDto extends createZodDto(

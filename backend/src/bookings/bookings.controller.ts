@@ -51,6 +51,49 @@ export class BookingsController {
   }
 
   /**
+   * Step 1 & 2: Initiate booking with room holding
+   */
+  @Post('initiate')
+  @UsePipes(ZodValidationPipe)
+  initiate(@Body() createBookingDto: CreateBookingDto) {
+    return this.bookingsService.initiateBooking(createBookingDto);
+  }
+
+  /**
+   * Confirm payment for a pending booking
+   */
+  @Post(':id/confirm-payment')
+  confirmPayment(@Param('id') id: string) {
+    return this.bookingsService.confirmPayment(id);
+  }
+
+  /**
+   * Cancel a PENDING booking immediately (user abandoned payment)
+   */
+  @Post(':id/cancel-pending')
+  cancelPending(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.bookingsService.cancelPending(id, user.id);
+  }
+
+  /**
+   * Get all PENDING bookings (admin/manager only)
+   */
+  @Get('pending-holds')
+  @Roles('ADMIN', 'MANAGER')
+  getPendingHolds() {
+    return this.bookingsService.getPendingHolds();
+  }
+
+  /**
+   * Force release a pending hold (admin/manager only)
+   */
+  @Post(':id/force-release')
+  @Roles('ADMIN', 'MANAGER')
+  forceRelease(@Param('id') id: string) {
+    return this.bookingsService.forceRelease(id);
+  }
+
+  /**
    * Get all bookings with filters (authenticated users see their own, admin/receptionist see all)
    */
   @Get()

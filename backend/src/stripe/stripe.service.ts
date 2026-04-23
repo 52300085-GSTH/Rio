@@ -21,7 +21,7 @@ export class StripeService {
     }
 
     this.stripe = new Stripe(secretKey, {
-      apiVersion: '2026-02-25.clover',
+      apiVersion: '2024-12-18.acacia' as any,
     });
   }
 
@@ -82,7 +82,9 @@ export class StripeService {
 
     try {
       // Create checkout session
-      const frontendUrl = this.configService.get<string>('FRONTEND_URL');
+      const frontendUrl = this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000';
+      this.logger.log(`Using frontend URL: ${frontendUrl}`);
+
       const session = await this.stripe.checkout.sessions.create({
         payment_method_types: ['card'],
         line_items: lineItems,
@@ -96,11 +98,12 @@ export class StripeService {
         customer_email: booking.guestEmail,
       });
 
+      this.logger.log(`Stripe session created: ${session.id}`);
+
       // Update booking with Stripe session ID
       await this.prisma.booking.update({
         where: { id: bookingId },
         data: {
-          // Store session ID in special requests or create a separate field
           specialRequests: booking.specialRequests
             ? `${booking.specialRequests}\n[Stripe Session: ${session.id}]`
             : `[Stripe Session: ${session.id}]`,
@@ -111,12 +114,11 @@ export class StripeService {
       return session;
     } 
     catch (error) {
-      if (error instanceof Error) {
-        this.logger.error(`Stripe error: ${error.message}`);
-      } else {
-        this.logger.error(`Stripe error: ${JSON.stringify(error)}`);
+      const errorMessage = error instanceof Error ? error.message : 'Unknown Stripe error';
+      this.logger.error(`Failed to create Stripe session for booking ${bookingId}: ${errorMessage}`);
+      if (error instanceof Error && error.stack) {
+        this.logger.error(error.stack);
       }
-
       throw error;
     }
   }
@@ -165,7 +167,7 @@ export class StripeService {
         await tx.room.updateMany({
           where: {
             id: { in: roomIds },
-            status: RoomStatus.LOCKED,
+            status: { in: [RoomStatus.LOCKED, RoomStatus.HOLDING] },
             lockedByUserId: bookingForUpdate.userId,
           },
           data: {

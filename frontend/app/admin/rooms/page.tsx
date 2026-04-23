@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { roomsApi } from "@/services/rooms.api";
+import { bookingsApi } from "@/services/bookings.api";
 import { Room, RoomStatus } from "@/types/room";
 import { roomHoldService } from "@/services/roomHoldService";
 import {
@@ -81,7 +82,7 @@ export default function AdminRoomsPage() {
     const { data: bookingStatuses = [] } = useQuery({
         queryKey: ["admin-room-status", statusDate.checkInDate, statusDate.checkOutDate],
         queryFn: () => roomHoldService.getRoomStatus(statusDate.checkInDate, statusDate.checkOutDate),
-        refetchInterval: 10000,
+        refetchInterval: 5000,
     });
 
     // Create room mutation
@@ -135,12 +136,26 @@ export default function AdminRoomsPage() {
     const forceUnlockMutation = useMutation({
         mutationFn: roomHoldService.forceUnlockRoom,
         onSuccess: () => {
-            toast.success("Da mo khoa phong thanh cong");
+            toast.success("Đã mở khóa phòng thành công");
             queryClient.invalidateQueries({ queryKey: ["rooms"] });
             queryClient.invalidateQueries({ queryKey: ["admin-room-status"] });
         },
         onError: (error: any) => {
-            toast.error("Khong the force unlock phong", {
+            toast.error("Không thể mở khóa phòng", {
+                description: error.response?.data?.message || error.message,
+            });
+        },
+    });
+
+    const forceReleaseHoldMutation = useMutation({
+        mutationFn: (bookingId: string) => bookingsApi.forceReleaseHold(bookingId),
+        onSuccess: () => {
+            toast.success("Đã hủy giữ chỗ và giải phóng phòng thành công");
+            queryClient.invalidateQueries({ queryKey: ["rooms"] });
+            queryClient.invalidateQueries({ queryKey: ["admin-room-status"] });
+        },
+        onError: (error: any) => {
+            toast.error("Không thể hủy giữ chỗ", {
                 description: error.response?.data?.message || error.message,
             });
         },
@@ -155,6 +170,7 @@ export default function AdminRoomsPage() {
             status: statusItem.status as RoomStatus,
             lockedByUserId: statusItem.lockedByUserId ?? room.lockedByUserId,
             expiryTime: statusItem.expiryTime ?? room.expiryTime,
+            bookingId: statusItem.bookingId ?? room.bookingId,
         };
     });
 
@@ -301,6 +317,13 @@ export default function AdminRoomsPage() {
                 onEdit={handleOpenEdit}
                 onDelete={setDeletingRoom}
                 onForceUnlock={(room) => forceUnlockMutation.mutate(room.id)}
+                onForceReleaseHold={(room) => {
+                    if (room.bookingId) {
+                        forceReleaseHoldMutation.mutate(room.bookingId);
+                    } else {
+                        toast.error("Không tìm thấy ID đơn đặt phòng để giải phóng");
+                    }
+                }}
             />
 
             {/* Edit Room Dialog */}

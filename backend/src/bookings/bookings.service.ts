@@ -16,107 +16,279 @@ import {
 } from './dto/booking.dto';
 import { differenceInDays } from 'date-fns';
 import { RoomHoldsService } from '../room-holds/room-hold.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { check } from 'zod';
 import { RoomStatus, BookingStatus } from '@prisma/client';
 @Injectable()
 export class BookingsService {
-  constructor(private prisma: PrismaService, private roomHoldsService: RoomHoldsService) { }
+  constructor(
+    private prisma: PrismaService,
+    private roomHoldsService: RoomHoldsService,
+    private notificationsService: NotificationsService,
+  ) { }
 
   /**
    * Check room availability for given dates
    */
-async checkAvailability(dto: CheckAvailabilityDto) {
-  // 1. Phân tách và đảm bảo dữ liệu không bị undefined
-  // Dùng tên biến linh hoạt để khớp cả 'checkIn' hoặc 'checkInDate'
-  const { roomTypeId } = dto;
-  const checkInRaw = dto.checkInDate || (dto as any).checkIn;
-  const checkOutRaw = dto.checkOutDate || (dto as any).checkOut;
-  const numberOfRooms = dto.numberOfRooms || 1;
+  async checkAvailability(dto: CheckAvailabilityDto) {
+    const { roomTypeId } = dto;
+    const checkInRaw = dto.checkInDate || (dto as any).checkIn;
+    const checkOutRaw = dto.checkOutDate || (dto as any).checkOut;
+    const numberOfRooms = dto.numberOfRooms || 1;
 
-  if (!checkInRaw || !checkOutRaw) {
-    throw new BadRequestException('Thiếu thông tin ngày nhận/trả phòng');
-  }
+    if (!checkInRaw || !checkOutRaw) {
+      throw new BadRequestException('Thiếu thông tin ngày nhận/trả phòng');
+    }
 
-  const start = new Date(checkInRaw);
-  const end = new Date(checkOutRaw);
+    const start = new Date(checkInRaw);
+    const end = new Date(checkOutRaw);
 
-  // Kiểm tra ngày hợp lệ (Tránh lỗi 500 khi date format sai)
-  if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-    throw new BadRequestException('Định dạng ngày tháng không hợp lệ');
-  }
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+      throw new BadRequestException('Định dạng ngày tháng không hợp lệ');
+    }
 
-  // ========================
-  // VALIDATE DATE LOGIC
-  // ========================
-  if (end <= start) {
-    throw new BadRequestException('Ngày trả phòng phải sau ngày nhận phòng');
-  }
+    if (end <= start) {
+      throw new BadRequestException('Ngày trả phòng phải sau ngày nhận phòng');
+    }
 
-  // ========================
-  // LẤY DANH SÁCH PHÒNG
-  // ========================
-  const where: any = {
-    status: { in: [RoomStatus.AVAILABLE, RoomStatus.CLEANING] }  
-  };
+    // ========================
+    // 1. LẤY TẤT CẢ PHÒNG (trừ phòng bảo trì/hỏng)
+    // ========================
+    // Không lọc theo status HOLDING/BOOKED/OCCUPIED vì phòng có thể đang
+    // bận cho ngày KHÁC nhưng vẫn trống cho ngày được yêu cầu.
+    const where: any = {
+      status: {
+        notIn: [RoomStatus.MAINTENANCE, RoomStatus.OUT_OF_ORDER],
+      },
+    };
 
-  if (roomTypeId) {
-    // Trong schema của bạn là typeId, khớp với model Room
-    where.typeId = roomTypeId; 
-  }
+    if (roomTypeId) where.typeId = roomTypeId;
 
-  const allRooms = await this.prisma.room.findMany({
-    where,
-    include: { roomType: true },
-  });
+    let allRooms = await this.prisma.room.findMany({
+      where,
+      include: { roomType: true },
+    });
 
-  // ========================
-  // LỌC PHÒNG ĐÃ ĐẶT HOẶC ĐANG GIỮ
-  // ========================
-  const [bookedRooms, heldRooms] = await Promise.all([
-    this.prisma.bookingRoom.findMany({
-      where: {
-        booking: {
-          status: { in: [BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN, BookingStatus.PENDING] },
+    // ========================
+    // 2. (Room.status LOCKED không còn được sử dụng cho holds)
+    // Việc lọc phòng đang bị giữ bởi người khác được xử lý ở bước 3b
+    // thông qua bảng RoomHold với kiểm tra trùng ngày.
+    // ========================
+
+    // ========================
+    // 3. KIỂM TRA TRÙNG NGÀY (nguồn sự thật duy nhất)
+    // ========================
+    const now = new Date();
+    const [bookedRooms, heldRooms] = await Promise.all([
+      // 3a. Booking đã xác nhận, đang check-in, hoặc đang chờ thanh toán (còn hạn)
+      this.prisma.bookingRoom.findMany({
+        where: {
+          booking: {
+            OR: [
+              { status: { in: [BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN] } },
+              {
+                status: BookingStatus.PENDING,
+                expiresAt: { gt: now },
+              },
+            ],
+            AND: [
+              { checkInDate: { lt: end } },
+              { checkOutDate: { gt: start } },
+            ],
+          },
+        },
+        select: { roomId: true },
+      }),
+      // 3b. Hold tạm thời (đang chọn phòng) của người khác
+      this.prisma.roomHold.findMany({
+        where: {
+          status: 'ACTIVE',
+          expiresAt: { gt: now },
+          userId: dto.userId ? { not: dto.userId } : undefined,
           AND: [
-            { checkInDate: { lt: end } },
-            { checkOutDate: { gt: start } },
+            {
+              checkInDate: { lt: end },
+              checkOutDate: { gt: start },
+            },
           ],
         },
-      },
-      select: { roomId: true },
-    }),
-    this.prisma.roomHold.findMany({
-      where: {
-        status: 'ACTIVE',
-        expiresAt: { gt: new Date() },
-        AND: [
-          {
-            checkInDate: { lt: end },
-            checkOutDate: { gt: start },
+        select: { roomId: true },
+      }),
+    ]);
+
+    const unavailableRoomIds = new Set([
+      ...bookedRooms.map((br) => br.roomId),
+      ...heldRooms.map((hr) => hr.roomId),
+    ]);
+
+    // ========================
+    // 4. KẾT QUẢ: phòng khả dụng = tất cả phòng - phòng trùng ngày
+    // ========================
+    const availableRooms = allRooms.filter((room) => !unavailableRoomIds.has(room.id));
+
+    return {
+      available: availableRooms.length >= numberOfRooms,
+      totalAvailable: availableRooms.length,
+      availableRooms,
+      requested: numberOfRooms,
+    };
+  }
+
+  /**
+   * Step 1 & 2: Check room availability and initiate a temporary hold
+   */
+  async initiateBooking(createBookingDto: CreateBookingDto) {
+    const {
+      userId,
+      roomIds,
+      checkInDate,
+      checkOutDate,
+      guestName,
+      guestEmail,
+      guestPhone,
+      numberOfGuests,
+      specialRequests,
+      bookingSource,
+      promotionCode,
+    } = createBookingDto;
+
+    const checkIn = new Date(checkInDate);
+    const checkOut = new Date(checkOutDate);
+
+    if (checkOut <= checkIn) {
+      throw new BadRequestException('Ngày trả phòng phải sau ngày nhận phòng');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      // Step 1: Check rooms availability with pessimistic locking
+      for (const roomId of roomIds) {
+        // Lock the room record
+        await tx.$queryRaw`SELECT id FROM "rooms" WHERE id = ${roomId} FOR UPDATE`;
+
+        // 1. Kiểm tra booking PENDING còn hiệu lực
+        const activePending = await tx.bookingRoom.findFirst({
+          where: {
+            roomId,
+            booking: {
+              status: BookingStatus.PENDING,
+              expiresAt: { gt: now },
+              AND: [
+                { checkInDate: { lt: checkOut } },
+                { checkOutDate: { gt: checkIn } },
+              ],
+            },
           },
-        ],
-      },
-    }),
-  ]);
+          include: { booking: true },
+        });
 
-  const unavailableRoomIds = new Set([
-    ...bookedRooms.map((br) => br.roomId),
-    ...heldRooms.map((hr) => hr.roomId),
-  ]);
+        // 2. Kiểm tra booking CONFIRMED/CHECKED_IN
+        const confirmed = await tx.bookingRoom.findFirst({
+          where: {
+            roomId,
+            booking: {
+              status: {
+                in: [BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN],
+              },
+              AND: [
+                { checkInDate: { lt: checkOut } },
+                { checkOutDate: { gt: checkIn } },
+              ],
+            },
+          },
+        });
 
-  const availableRooms = allRooms.filter((room) => !unavailableRoomIds.has(room.id));
+        const room = await tx.room.findUnique({
+          where: { id: roomId },
+        });
 
-  return {
-    available: availableRooms.length >= numberOfRooms,
-    totalAvailable: availableRooms.length,
-    availableRooms,
-    requested: numberOfRooms,
-    debug: {
-      booked: bookedRooms.length,
-      held: heldRooms.length,
-    },
-  };
-}
+        if (!room) {
+          throw new NotFoundException(`Không tìm thấy phòng với ID: ${roomId}`);
+        }
+
+        // 3. Kiểm tra phòng bảo trì/hỏng (không thể đặt)
+        if (room.status === RoomStatus.MAINTENANCE || room.status === RoomStatus.OUT_OF_ORDER) {
+          throw new ConflictException(
+            `Phòng ${room.roomNumber} đang bảo trì, không thể đặt`,
+          );
+        }
+
+        // 4. Final validation logic (date-based)
+        if (confirmed) {
+          throw new ConflictException(`Phòng ${room.roomNumber} đã có người đặt trong khoảng thời gian này`);
+        }
+
+        if (activePending) {
+          const diffMs = activePending.booking.expiresAt!.getTime() - now.getTime();
+          const diffMins = Math.ceil(diffMs / (60 * 1000));
+          throw new ConflictException(
+            `Phòng ${room.roomNumber} đang được người khác giữ, vui lòng quay lại sau ${diffMins} phút`,
+          );
+        }
+      }
+
+      // Step 2: Calculate pricing
+      const pricing = await this.calculatePrice(
+        roomIds,
+        checkIn,
+        checkOut,
+        promotionCode,
+      );
+
+      // Generate booking code
+      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const count = await tx.booking.count({
+        where: {
+          bookingCode: {
+            startsWith: `BK${dateStr}`,
+          },
+        },
+      });
+      const bookingCode = `BK${dateStr}${String(count + 1).padStart(3, '0')}`;
+
+      // b. Tạo bản ghi Booking với trạng thái PENDING
+      // c. Thiết lập expiresAt là 5 phút kể từ hiện tại
+      const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+
+      const booking = await tx.booking.create({
+        data: {
+          bookingCode,
+          userId,
+          guestName,
+          guestEmail,
+          guestPhone,
+          checkInDate: checkIn,
+          checkOutDate: checkOut,
+          numberOfGuests,
+          numberOfNights: pricing.numberOfNights,
+          subtotal: pricing.subtotal,
+          taxAmount: pricing.taxAmount,
+          serviceCharge: pricing.serviceCharge,
+          discountAmount: pricing.discountAmount,
+          totalAmount: pricing.totalAmount,
+          status: BookingStatus.PENDING,
+          expiresAt,
+          specialRequests,
+          bookingSource,
+        },
+      });
+
+      // Create BookingRoom records
+      for (const rp of pricing.roomPrices) {
+        await tx.bookingRoom.create({
+          data: {
+            bookingId: booking.id,
+            roomId: rp.roomId,
+            pricePerNight: rp.pricePerNight,
+            numberOfNights: rp.nights,
+            totalPrice: rp.total,
+          },
+        });
+      }
+
+      return booking;
+    });
+  }
 
   /**
    * Calculate booking price
@@ -212,6 +384,196 @@ async checkAvailability(dto: CheckAvailabilityDto) {
   }
 
   
+  async confirmPayment(bookingId: string) {
+    const confirmedBooking = await this.prisma.$transaction(async (tx) => {
+      const booking = await tx.booking.findUnique({
+        where: { id: bookingId },
+        include: {
+          rooms: {
+            include: {
+              room: {
+                include: { roomType: true },
+              },
+            },
+          },
+          user: true,
+        },
+      });
+
+      if (!booking) {
+        throw new NotFoundException('Không tìm thấy đơn đặt phòng');
+      }
+
+      // Kiểm tra trạng thái đơn hàng
+      if (booking.status !== BookingStatus.PENDING) {
+        throw new BadRequestException(
+          'Đơn đặt phòng không ở trạng thái chờ thanh toán',
+        );
+      }
+
+      // Kiểm tra xem đã hết hạn chưa
+      if (booking.expiresAt && booking.expiresAt < new Date()) {
+        throw new BadRequestException('Thời gian giữ phòng đã hết hạn');
+      }
+
+      // 1. Cập nhật Booking sang CONFIRMED
+      const updatedBooking = await tx.booking.update({
+        where: { id: bookingId },
+        data: { status: BookingStatus.CONFIRMED },
+        include: {
+          rooms: {
+            include: {
+              room: { include: { roomType: true } },
+            },
+          },
+          user: true,
+        },
+      });
+
+      return updatedBooking;
+    });
+
+    // 2. Gửi email xác nhận cho khách (async, không block response)
+    this.notificationsService.sendBookingConfirmation(confirmedBooking);
+
+    // 3. Thông báo Admin có đơn đã thanh toán
+    this.notificationsService.notifyAdminNewBooking(confirmedBooking);
+
+    return confirmedBooking;
+  }
+
+  /**
+   * Cancel a PENDING booking immediately (user abandoned payment)
+   * Releases the room so other users can book it right away.
+   */
+  async cancelPending(bookingId: string, userId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const booking = await tx.booking.findUnique({
+        where: { id: bookingId },
+        include: { rooms: true },
+      });
+
+      if (!booking) {
+        throw new NotFoundException('Không tìm thấy đơn đặt phòng');
+      }
+
+      // Only the owner can cancel their own pending booking
+      if (booking.userId !== userId) {
+        throw new ForbiddenException('Bạn không có quyền hủy đơn này');
+      }
+
+      if (booking.status !== BookingStatus.PENDING) {
+        throw new BadRequestException(
+          'Chỉ có thể hủy đơn đang ở trạng thái chờ thanh toán',
+        );
+      }
+
+      // 1. Mark booking as CANCELLED
+      const updatedBooking = await tx.booking.update({
+        where: { id: bookingId },
+        data: {
+          status: BookingStatus.CANCELLED,
+          staffNotes: `Người dùng hủy thanh toán lúc ${new Date().toLocaleString('vi-VN')}`,
+        },
+      });
+
+      // 2. Release any related active RoomHolds
+      const roomIds = booking.rooms.map((br) => br.roomId);
+      if (roomIds.length > 0) {
+        await tx.roomHold.updateMany({
+          where: {
+            roomId: { in: roomIds },
+            userId: booking.userId,
+            status: { in: ['ACTIVE', 'COMPLETED'] },
+          },
+          data: { status: 'RELEASED' },
+        });
+      }
+
+      return updatedBooking;
+    });
+  }
+
+  /**
+   * Get all PENDING bookings with room info and expiration time
+   */
+  async getPendingHolds() {
+    return this.prisma.booking.findMany({
+      where: {
+        status: BookingStatus.PENDING,
+        expiresAt: {
+          gt: new Date(),
+        },
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            fullName: true,
+          },
+        },
+        rooms: {
+          include: {
+            room: {
+              include: {
+                roomType: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: {
+        expiresAt: 'asc',
+      },
+    });
+  }
+
+  /**
+   * Force release a pending hold (admin/manager only)
+   */
+  async forceRelease(id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const booking = await tx.booking.findUnique({
+        where: { id },
+        include: {
+          rooms: true,
+        },
+      });
+
+      if (!booking) {
+        throw new NotFoundException('Không tìm thấy đơn đặt phòng');
+      }
+
+      if (booking.status !== BookingStatus.PENDING) {
+        throw new BadRequestException(
+          'Chỉ có thể giải phóng cưỡng bức đơn hàng đang ở trạng thái PENDING',
+        );
+      }
+
+      // 1. Cập nhật trạng thái đơn hàng sang EXPIRED
+      const updatedBooking = await tx.booking.update({
+        where: { id },
+        data: {
+          status: BookingStatus.EXPIRED,
+          staffNotes: `Giải phóng cưỡng bức bởi Admin tại ${new Date().toLocaleString()}`,
+        },
+      });
+
+      // 2. Nếu có RoomHold liên quan, đánh dấu là EXPIRED
+      const roomIds = booking.rooms.map((br) => br.roomId);
+      await tx.roomHold.updateMany({
+        where: {
+          roomId: { in: roomIds },
+          status: 'ACTIVE',
+        },
+        data: { status: 'EXPIRED' },
+      });
+
+      return updatedBooking;
+    });
+  }
+
   /**
    * Create a new booking
    */
@@ -277,16 +639,16 @@ async checkAvailability(dto: CheckAvailabilityDto) {
           FOR UPDATE
         `;
 
-        // 2. LOCK BOOKING_ROOMS (NGAY ĐÂY)
+        // 2. LOCK BOOKING_ROOMS
         await tx.$queryRaw`
           SELECT id FROM "booking_rooms"
-          WHERE "roomId" = ${roomId}
+          WHERE "room_id" = ${roomId}
           FOR UPDATE
         `;
 
-        // 3. LOCK ROOM_HOLDS (NGAY ĐÂY)
+        // 3. LOCK ROOM_HOLDS
         await tx.$queryRaw`
-          SELECT id FROM "room_holds"
+          SELECT id FROM "RoomHold"
           WHERE "roomId" = ${roomId}
           FOR UPDATE
         `;
@@ -298,11 +660,11 @@ async checkAvailability(dto: CheckAvailabilityDto) {
           throw new NotFoundException(`Không tìm thấy phòng ${roomId}`);
         }
         if (
-          room.status !== RoomStatus.AVAILABLE &&
-          room.status !== RoomStatus.CLEANING
+          room.status === RoomStatus.MAINTENANCE ||
+          room.status === RoomStatus.OUT_OF_ORDER
         ) {
           throw new ConflictException(
-            `Phòng ${room.roomNumber} không khả dụng`,
+            `Phòng ${room.roomNumber} đang bảo trì, không thể đặt`,
           );
         }
         // 🔥 DOUBLE CHECK BOOKING (PESSIMISTIC LOCK FINAL)
@@ -428,15 +790,7 @@ async checkAvailability(dto: CheckAvailabilityDto) {
       }
 
       // ========================
-      // 11. UPDATE ROOM STATUS
-      // ========================
-      await tx.room.updateMany({
-        where: { id: { in: roomIds } },
-        data: { status: RoomStatus.OCCUPIED },
-      });
-
-      // ========================
-      // 12. RELEASE HOLD (THEO DATE RANGE) 🔥 FIX
+      // 11. RELEASE HOLD (booking đã được tạo, hold không còn cần thiết)
       // ========================
       await tx.roomHold.updateMany({
         where: {
@@ -451,14 +805,14 @@ async checkAvailability(dto: CheckAvailabilityDto) {
           ],
         },
         data: {
-          status: 'EXPIRED',
+          status: 'COMPLETED',
         },
       });
 
       // ========================
       // 13. RETURN FULL BOOKING
       // ========================
-      return tx.booking.findUnique({
+      const fullBooking = await tx.booking.findUnique({
         where: { id: booking.id },
         include: {
           user: true,
@@ -473,6 +827,13 @@ async checkAvailability(dto: CheckAvailabilityDto) {
           },
         },
       });
+
+      // Send notifications
+      if (fullBooking) {
+        this.notificationsService.notifyAdminNewBooking(fullBooking);
+      }
+
+      return fullBooking;
     });
   }
 
@@ -482,39 +843,27 @@ async checkAvailability(dto: CheckAvailabilityDto) {
     checkInDate: Date,
     checkOutDate: Date,
   ) {
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
-
-    // Check conflict HOLD theo DATE RANGE
-    const existingHolds = await this.prisma.roomHold.findMany({
-      where: {
-        roomId: { in: roomIds },
-        status: 'ACTIVE',
-        expiresAt: { gt: new Date() },
-        AND: [
-          {
-            checkInDate: { lt: checkOutDate },
-            checkOutDate: { gt: checkInDate },
-          },
-        ],
-      },
-    });
-
-    if (existingHolds.length > 0) {
-      throw new ConflictException('Phòng đang được giữ');
+    // Delegate to RoomHoldsService which has Redis lock + pessimistic DB lock
+    const results = [];
+    for (const roomId of roomIds) {
+      try {
+        const hold = await this.roomHoldsService.createHold(
+          userId,
+          roomId,
+          checkInDate,
+          checkOutDate,
+        );
+        results.push(hold);
+      } catch (error) {
+        // If any room fails, release all previously created holds
+        for (const created of results) {
+          await this.roomHoldsService.releaseHold(userId, created.roomId);
+        }
+        throw error;
+      }
     }
 
-    await this.prisma.roomHold.createMany({
-      data: roomIds.map((roomId) => ({
-        roomId,
-        userId: String(userId),
-        expiresAt,
-        checkInDate,
-        checkOutDate,
-        status: 'ACTIVE',
-      })),
-    });
-
-    return { message: 'Đã giữ phòng 15 phút' };
+    return { message: 'Đã giữ phòng thành công', holds: results };
   }
   /**
    * Find all bookings with filters
@@ -783,13 +1132,8 @@ async checkAvailability(dto: CheckAvailabilityDto) {
 
       if (status === BookingStatus.CANCELLED) {
         updateData.cancelledAt = new Date();
-
-        // Update rooms back to AVAILABLE
-        const roomIds = booking.rooms.map((br) => br.roomId);
-        await tx.room.updateMany({
-          where: { id: { in: roomIds } },
-          data: { status: RoomStatus.AVAILABLE },
-        });
+        // Không cần update Room.status — phòng tự động khả dụng
+        // khi Booking không còn ở trạng thái CONFIRMED.
       }
 
       if (status === BookingStatus.CHECKED_IN) {
@@ -903,12 +1247,8 @@ async checkAvailability(dto: CheckAvailabilityDto) {
         },
       });
 
-      // Update rooms back to AVAILABLE
-      const roomIds = booking.rooms.map((br) => br.roomId);
-      await tx.room.updateMany({
-        where: { id: { in: roomIds } },
-        data: { status: RoomStatus.AVAILABLE },
-      });
+      // Không cần update Room.status — phòng tự động khả dụng
+      // khi Booking chuyển sang CANCELLED.
 
       return updatedBooking;
     });

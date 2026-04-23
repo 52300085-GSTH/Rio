@@ -117,6 +117,7 @@ export interface CheckAvailabilityDto {
   checkInDate: string;
   checkOutDate: string;
   numberOfRooms?: number;
+  userId?: string;
 }
 
 export interface AvailabilityResponse {

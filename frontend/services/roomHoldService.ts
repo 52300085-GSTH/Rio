@@ -1,6 +1,6 @@
 import { api } from "./api";
 
-export type BookingRoomStatus = "AVAILABLE" | "LOCKED" | "BOOKED";
+export type BookingRoomStatus = "AVAILABLE" | "LOCKED" | "BOOKED" | "HOLDING";
 
 export interface RoomStatusDto {
   roomId: string;
@@ -8,6 +8,7 @@ export interface RoomStatusDto {
   status: BookingRoomStatus;
   lockedByUserId?: string | null;
   expiryTime?: string | null;
+  bookingId?: string | null;
 }
 
 export interface DashboardStatsDto {

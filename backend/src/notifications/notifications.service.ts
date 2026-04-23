@@ -83,4 +83,16 @@ export class NotificationsService {
       }
     }
   }
+
+  /**
+   * Notify admin about a new booking
+   */
+  async notifyAdminNewBooking(booking: any): Promise<void> {
+    this.logger.log(`Notifying admin about new booking ${booking.bookingCode}`);
+    try {
+      await this.emailService.notifyAdminNewBooking(booking);
+    } catch (error) {
+      this.logger.error(`Failed to notify admin about booking ${booking.bookingCode}:`, error);
+    }
+  }
 }

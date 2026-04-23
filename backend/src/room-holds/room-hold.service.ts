@@ -31,18 +31,6 @@ export class RoomHoldsService {
         },
         data: { status: 'EXPIRED' },
       }),
-      this.prisma.room.updateMany({
-        where: {
-          status: RoomStatus.LOCKED,
-          expiryTime: { lte: now },
-        },
-        data: {
-          status: RoomStatus.AVAILABLE,
-          lockedByUserId: null,
-          lockTime: null,
-          expiryTime: null,
-        },
-      }),
     ]);
   }
 
@@ -89,8 +77,8 @@ export class RoomHoldsService {
         throw new NotFoundException('Room not found');
       }
 
-      if (room.status !== RoomStatus.AVAILABLE) {
-        throw new ConflictException('Room must be available to be locked');
+      if (room.status === RoomStatus.MAINTENANCE || room.status === RoomStatus.OUT_OF_ORDER) {
+        throw new ConflictException('Room is under maintenance or out of order');
       }
 
       const overlappingBooking = await tx.bookingRoom.findFirst({
@@ -128,16 +116,6 @@ export class RoomHoldsService {
       if (activeHoldByOther) {
         throw new ConflictException('Room is locked by another user');
       }
-
-      await tx.room.update({
-        where: { id: roomId },
-        data: {
-          status: RoomStatus.LOCKED,
-          lockedByUserId: userId,
-          lockTime: now,
-          expiryTime: expiresAt,
-        },
-      });
 
       await tx.roomHold.updateMany({
         where: {
@@ -223,11 +201,11 @@ export class RoomHoldsService {
     // 1. Lấy tất cả phòng
     const rooms = await this.prisma.room.findMany();
 
-    // 2. Booking bị trùng
-    const bookings = await this.prisma.bookingRoom.findMany({
+    // 2. Booking đã xác nhận hoặc đã check-in
+    const confirmedBookings = await this.prisma.bookingRoom.findMany({
       where: {
         booking: {
-          status: { in: ['CONFIRMED', 'CHECKED_IN', 'PENDING'] },
+          status: { in: [BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN] },
           AND: [
             { checkInDate: { lt: checkOutDate } },
             { checkOutDate: { gt: checkInDate } },
@@ -237,7 +215,27 @@ export class RoomHoldsService {
       select: { roomId: true },
     });
 
-    // 3. Hold còn hiệu lực
+    // 3. Booking đang chờ (HOLDING)
+    const pendingBookings = await this.prisma.bookingRoom.findMany({
+      where: {
+        booking: {
+          status: BookingStatus.PENDING,
+          expiresAt: { gt: now },
+          AND: [
+            { checkInDate: { lt: checkOutDate } },
+            { checkOutDate: { gt: checkInDate } },
+          ],
+        },
+      },
+      select: { 
+        roomId: true, 
+        booking: { 
+          select: { id: true, expiresAt: true } 
+        } 
+      },
+    });
+
+    // 4. Hold tạm thời (LOCKED) - thường là lúc đang chọn phòng
     const holds = await this.prisma.roomHold.findMany({
       where: {
         status: 'ACTIVE',
@@ -252,30 +250,41 @@ export class RoomHoldsService {
       select: { roomId: true, userId: true, expiresAt: true },
     });
 
-    const bookedSet = new Set(bookings.map((b) => b.roomId));
+    const confirmedSet = new Set(confirmedBookings.map((b) => b.roomId));
+    const pendingMap = new Map(
+      pendingBookings.map((pb) => [pb.roomId, pb.booking]),
+    );
     const holdMap = new Map(
       holds.map((h) => [h.roomId, { userId: h.userId, expiresAt: h.expiresAt }]),
     );
 
-    // 4. Map trạng thái
+    // 5. Map trạng thái
     return rooms.map((room) => {
-      let status = 'AVAILABLE';
+      let status: string = 'AVAILABLE';
+      let expiryTime: Date | null = room.expiryTime;
+      let bookingId: string | null = null;
 
-      if (bookedSet.has(room.id)) {
+      if (confirmedSet.has(room.id)) {
         status = 'BOOKED';
+      } else if (pendingMap.has(room.id)) {
+        status = 'HOLDING';
+        const pb = pendingMap.get(room.id);
+        expiryTime = pb?.expiresAt ?? null;
+        bookingId = pb?.id ?? null;
       } else if (holdMap.has(room.id)) {
         status = 'LOCKED';
+        const h = holdMap.get(room.id);
+        expiryTime = h?.expiresAt ?? null;
       }
-
-      const roomHold = holdMap.get(room.id);
 
       return {
         roomId: room.id,
         roomNumber: room.roomNumber,
         status,
-        lockedByUserId: roomHold?.userId ?? room.lockedByUserId,
+        lockedByUserId: holdMap.get(room.id)?.userId ?? room.lockedByUserId,
         lockTime: room.lockTime,
-        expiryTime: roomHold?.expiresAt ?? room.expiryTime,
+        expiryTime,
+        bookingId,
       };
     });
   }
@@ -297,26 +306,16 @@ export class RoomHoldsService {
   }
 
   async forceUnlockRoom(roomId: string) {
-    await this.prisma.$transaction([
-      this.prisma.roomHold.updateMany({
-        where: {
-          roomId,
-          status: 'ACTIVE',
-        },
-        data: {
-          status: 'RELEASED',
-        },
-      }),
-      this.prisma.room.update({
-        where: { id: roomId },
-        data: {
-          status: RoomStatus.AVAILABLE,
-          lockedByUserId: null,
-          lockTime: null,
-          expiryTime: null,
-        },
-      }),
-    ]);
+    // Mark all active holds for this room as RELEASED
+    await this.prisma.roomHold.updateMany({
+      where: {
+        roomId,
+        status: 'ACTIVE',
+      },
+      data: {
+        status: 'RELEASED',
+      },
+    });
 
     return {
       roomId,
@@ -325,31 +324,16 @@ export class RoomHoldsService {
   }
 
   async releaseHold(userId: string, roomId: string) {
-    return this.prisma.$transaction(async (tx) => {
-      await tx.roomHold.updateMany({
-        where: {
-          userId,
-          roomId,
-          status: 'ACTIVE',
-        },
-        data: {
-          status: 'RELEASED',
-        },
-      });
-
-      await tx.room.updateMany({
-        where: {
-          id: roomId,
-          lockedByUserId: userId,
-          status: RoomStatus.LOCKED,
-        },
-        data: {
-          status: RoomStatus.AVAILABLE,
-          lockedByUserId: null,
-          lockTime: null,
-          expiryTime: null,
-        },
-      });
+    // Mark all active holds for this user/room as RELEASED
+    await this.prisma.roomHold.updateMany({
+      where: {
+        userId,
+        roomId,
+        status: 'ACTIVE',
+      },
+      data: {
+        status: 'RELEASED',
+      },
     });
   }
 

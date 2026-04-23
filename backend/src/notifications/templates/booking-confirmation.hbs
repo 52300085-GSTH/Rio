@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="vi">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Booking Confirmation</title>
+    <title>Xác nhận đặt phòng</title>
     <style>
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
@@ -12,132 +12,223 @@
             max-width: 600px;
             margin: 0 auto;
             padding: 20px;
-            background-color: #f5f5f5;
+            background-color: #f8f7f4;
         }
         .container {
             background-color: #ffffff;
-            border-radius: 10px;
-            padding: 30px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            border-radius: 16px;
+            padding: 0;
+            box-shadow: 0 4px 24px rgba(0,0,0,0.08);
+            overflow: hidden;
         }
         .header {
+            background: linear-gradient(135deg, #ea580c, #f59e0b);
+            color: white;
             text-align: center;
-            border-bottom: 3px solid #4F46E5;
-            padding-bottom: 20px;
-            margin-bottom: 30px;
+            padding: 32px 24px;
         }
         .header h1 {
-            color: #4F46E5;
+            margin: 0 0 4px 0;
+            font-size: 24px;
+            letter-spacing: -0.5px;
+        }
+        .header p {
             margin: 0;
+            opacity: 0.9;
+            font-size: 14px;
+        }
+        .check-icon {
+            width: 56px;
+            height: 56px;
+            background: rgba(255,255,255,0.25);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 12px;
+            font-size: 28px;
+        }
+        .body-content {
+            padding: 28px 24px;
+        }
+        .greeting {
+            font-size: 16px;
+            margin-bottom: 16px;
         }
         .booking-info {
-            background-color: #F3F4F6;
-            border-radius: 8px;
+            background-color: #fef7ed;
+            border: 1px solid #fed7aa;
+            border-radius: 12px;
             padding: 20px;
             margin: 20px 0;
+        }
+        .booking-info h3 {
+            margin: 0 0 12px 0;
+            color: #ea580c;
+            font-size: 15px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
         }
         .info-row {
             display: flex;
             justify-content: space-between;
             padding: 10px 0;
-            border-bottom: 1px solid #E5E7EB;
+            border-bottom: 1px solid #fed7aa;
         }
         .info-row:last-child {
             border-bottom: none;
         }
         .label {
             font-weight: 600;
-            color: #6B7280;
+            color: #92400e;
+            font-size: 14px;
         }
         .value {
-            color: #111827;
+            color: #1f2937;
             font-weight: 500;
+            font-size: 14px;
         }
-        .total {
-            background-color: #4F46E5;
+        .total-box {
+            background: linear-gradient(135deg, #ea580c, #f59e0b);
             color: white;
-            padding: 15px;
-            border-radius: 8px;
+            padding: 18px;
+            border-radius: 12px;
             text-align: center;
-            font-size: 1.2em;
-            font-weight: bold;
             margin: 20px 0;
+        }
+        .total-label {
+            font-size: 13px;
+            opacity: 0.9;
+            margin-bottom: 4px;
+        }
+        .total-amount {
+            font-size: 28px;
+            font-weight: 800;
+            letter-spacing: -0.5px;
+        }
+        .button-wrap {
+            text-align: center;
+            margin: 24px 0;
         }
         .button {
             display: inline-block;
-            background-color: #4F46E5;
-            color: white;
-            padding: 12px 30px;
+            background-color: #ea580c;
+            color: white !important;
+            padding: 14px 36px;
             text-decoration: none;
-            border-radius: 6px;
-            margin: 20px 0;
+            border-radius: 8px;
             font-weight: 600;
+            font-size: 15px;
+        }
+        .notice {
+            margin-top: 24px;
+            padding: 16px;
+            background-color: #fffbeb;
+            border-left: 4px solid #f59e0b;
+            border-radius: 0 8px 8px 0;
+            font-size: 13px;
+        }
+        .notice strong {
+            display: block;
+            margin-bottom: 8px;
+            color: #92400e;
+        }
+        .notice ul {
+            margin: 0;
+            padding-left: 18px;
+        }
+        .notice li {
+            margin-bottom: 4px;
+            color: #78350f;
+        }
+        .room-info {
+            background-color: #f1f5f9;
+            border-radius: 8px;
+            padding: 12px 16px;
+            margin: 16px 0;
+            font-size: 14px;
+        }
+        .room-info strong {
+            color: #ea580c;
         }
         .footer {
             text-align: center;
-            margin-top: 30px;
-            padding-top: 20px;
-            border-top: 1px solid #E5E7EB;
-            color: #6B7280;
-            font-size: 0.9em;
+            padding: 20px 24px;
+            border-top: 1px solid #e5e7eb;
+            color: #9ca3af;
+            font-size: 12px;
+            background-color: #f9fafb;
+        }
+        .footer p {
+            margin: 4px 0;
         }
     </style>
 </head>
 <body>
     <div class="container">
         <div class="header">
-            <h1> Booking Confirmed!</h1>
-            <p>Thank you for choosing our hotel</p>
+            <div class="check-icon">✓</div>
+            <h1>Đặt phòng thành công!</h1>
+            <p>Cảm ơn bạn đã tin tưởng sử dụng dịch vụ của chúng tôi</p>
         </div>
 
-        <p>Dear {{guestName}},</p>
-        <p>Your booking has been confirmed. We're excited to welcome you!</p>
+        <div class="body-content">
+            <p class="greeting">Xin chào <strong>{{guestName}}</strong>,</p>
+            <p>Đơn đặt phòng của bạn đã được <strong>xác nhận thành công</strong>. Chúng tôi rất mong được đón tiếp bạn!</p>
 
-        <div class="booking-info">
-            <h3 style="margin-top: 0; color: #4F46E5;">Booking Details</h3>
-            <div class="info-row">
-                <span class="label">Booking Code:</span>
-                <span class="value">{{bookingCode}}</span>
+            {{#if roomNames}}
+            <div class="room-info">
+                🏨 Loại phòng: <strong>{{roomNames}}</strong>
             </div>
-            <div class="info-row">
-                <span class="label">Check-in Date:</span>
-                <span class="value">{{checkInDate}}</span>
-            </div>
-            <div class="info-row">
-                <span class="label">Check-out Date:</span>
-                <span class="value">{{checkOutDate}}</span>
-            </div>
-            <div class="info-row">
-                <span class="label">Number of Guests:</span>
-                <span class="value">{{numberOfGuests}}</span>
-            </div>
-            <div class="info-row">
-                <span class="label">Number of Nights:</span>
-                <span class="value">{{numberOfNights}}</span>
-            </div>
-        </div>
+            {{/if}}
 
-        <div class="total">
-            Total Amount: ${{totalAmount}}
-        </div>
+            <div class="booking-info">
+                <h3>📋 Chi tiết đặt phòng</h3>
+                <div class="info-row">
+                    <span class="label">Mã đặt phòng:</span>
+                    <span class="value">{{bookingCode}}</span>
+                </div>
+                <div class="info-row">
+                    <span class="label">Ngày nhận phòng:</span>
+                    <span class="value">{{checkInDate}}</span>
+                </div>
+                <div class="info-row">
+                    <span class="label">Ngày trả phòng:</span>
+                    <span class="value">{{checkOutDate}}</span>
+                </div>
+                <div class="info-row">
+                    <span class="label">Số khách:</span>
+                    <span class="value">{{numberOfGuests}} khách</span>
+                </div>
+                <div class="info-row">
+                    <span class="label">Số đêm:</span>
+                    <span class="value">{{numberOfNights}} đêm</span>
+                </div>
+            </div>
 
-        <div style="text-align: center;">
-            <a href="{{dashboardUrl}}" class="button">View Booking Details</a>
-        </div>
+            <div class="total-box">
+                <div class="total-label">Tổng thanh toán</div>
+                <div class="total-amount">{{totalAmount}}</div>
+            </div>
 
-        <div style="margin-top: 30px; padding: 15px; background-color: #FEF3C7; border-left: 4px solid #F59E0B; border-radius: 4px;">
-            <strong>Important Information:</strong>
-            <ul style="margin: 10px 0;">
-                <li>Check-in time: 2:00 PM</li>
-                <li>Check-out time: 12:00 PM</li>
-                <li>Please bring a valid ID for check-in</li>
-                <li>You will receive a reminder 1 hour before check-in</li>
-            </ul>
+            <div class="button-wrap">
+                <a href="{{dashboardUrl}}" class="button">Xem chi tiết đặt phòng</a>
+            </div>
+
+            <div class="notice">
+                <strong>📌 Lưu ý quan trọng:</strong>
+                <ul>
+                    <li>Giờ nhận phòng: <strong>14:00</strong> (2:00 PM)</li>
+                    <li>Giờ trả phòng: <strong>12:00</strong> (12:00 PM)</li>
+                    <li>Vui lòng mang theo CCCD/CMND khi nhận phòng</li>
+                    <li>Bạn sẽ nhận email nhắc nhở trước giờ check-in</li>
+                </ul>
+            </div>
         </div>
 
         <div class="footer">
-            <p>If you have any questions, please contact us at support@hotelbooking.com</p>
-            <p>&copy; 2025 Hotel Booking System. All rights reserved.</p>
+            <p>Nếu có thắc mắc, vui lòng liên hệ <strong>support@hotelbooking.com</strong></p>
+            <p>© 2025 Hotel Booking System. All rights reserved.</p>
         </div>
     </div>
 </body>

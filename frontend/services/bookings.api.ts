@@ -101,5 +101,25 @@ export const bookingsApi = {
     checkOutDate: string;
   }) {
     return api.post('/bookings/hold-rooms', data);
+  },
+
+  /**
+   * Confirm payment (Mock/QR code bypass)
+   */
+  confirmPayment: async (id: string): Promise<Booking> => {
+    const response = await api.post<Booking>(`/bookings/${id}/confirm-payment`);
+    return response.data;
+  },
+  /**
+   * Cancel a PENDING booking immediately (user abandoned payment)
+   */
+  cancelPendingBooking: async (id: string): Promise<Booking> => {
+    const response = await api.post<Booking>(`/bookings/${id}/cancel-pending`);
+    return response.data;
+  },
+
+  forceReleaseHold: async (id: string): Promise<any> => {
+    const response = await api.post(`/bookings/${id}/force-release`);
+    return response.data;
   }
 };

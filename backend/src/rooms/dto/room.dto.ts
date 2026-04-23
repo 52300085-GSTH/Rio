@@ -3,10 +3,13 @@ import { z } from 'zod';
 
 export const RoomStatusEnum = z.enum([
     'AVAILABLE',
+    'LOCKED',
+    'BOOKED',
     'OCCUPIED',
     'MAINTENANCE',
     'CLEANING',
     'OUT_OF_ORDER',
+    'HOLDING',
 ]);
 
 export const CreateRoomSchema = z.object({

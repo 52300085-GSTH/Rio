@@ -9,6 +9,8 @@ import {
   Query,
   Logger,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
 } from '@nestjs/common';
 import { Request } from 'express';
 import { StripeService } from './stripe.service';
@@ -43,10 +45,16 @@ export class StripeController {
         sessionId: session.id,
         url: session.url,
       };
-    } catch (error) {
-      this.logger.error(`Controller error: ${error.message}`);
-      this.logger.error(`Error stack: ${error.stack}`);
-      throw error;
+    } catch (error: unknown) {
+      // Cách sửa lỗi 'error is of type unknown'
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+      const errorStack = error instanceof Error ? error.stack : '';
+      
+      this.logger.error(`Controller error: ${errorMessage}`);
+      this.logger.error(`Error stack: ${errorStack}`);
+      
+      // Ném lỗi về phía Client theo chuẩn NestJS
+      throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
     }
   }
 
@@ -63,31 +71,38 @@ export class StripeController {
     const payload = request.rawBody;
 
     if (!payload) {
-      throw new Error('No payload received');
+      this.logger.error('Webhook Error: No payload received');
+      throw new HttpException('No payload received', HttpStatus.BAD_REQUEST);
     }
 
     let event;
 
     try {
       event = this.stripeService.constructEventFromPayload(payload, signature);
-    } catch (err) {
-      this.logger.error(
-        `Webhook signature verification failed: ${err.message}`,
-      );
-      throw new Error(`Webhook Error: ${err.message}`);
+    } catch (err: unknown) {
+      const errorMessage = err instanceof Error ? err.message : 'Unknown error';
+      this.logger.error(`Webhook signature verification failed: ${errorMessage}`);
+      // Trả về lỗi 400 để Stripe biết và gửi lại sau nếu cần
+      throw new HttpException(`Webhook Error: ${errorMessage}`, HttpStatus.BAD_REQUEST);
     }
 
     // Handle the event
-    switch (event.type) {
-      case 'checkout.session.completed':
-        await this.stripeService.handlePaymentSuccess(event.data.object);
-        break;
-      case 'checkout.session.expired':
-      case 'payment_intent.payment_failed':
-        await this.stripeService.handlePaymentFailure(event.data.object);
-        break;
-      default:
-        this.logger.log(`Unhandled event type: ${event.type}`);
+    try {
+      switch (event.type) {
+        case 'checkout.session.completed':
+          await this.stripeService.handlePaymentSuccess(event.data.object);
+          break;
+        case 'checkout.session.expired':
+        case 'payment_intent.payment_failed':
+          await this.stripeService.handlePaymentFailure(event.data.object);
+          break;
+        default:
+          this.logger.log(`Unhandled event type: ${event.type}`);
+      }
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : 'Processing error';
+      this.logger.error(`Error processing webhook ${event.type}: ${errorMessage}`);
+      throw new HttpException('Webhook processing failed', HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
     return { received: true };
@@ -102,15 +117,24 @@ export class StripeController {
     @Query('session_id') sessionId: string,
     @CurrentUser('id') userId: string,
   ) {
-    const session = await this.stripeService.retrieveSession(sessionId);
-    // Verify the session belongs to the requesting user
-    if (session.metadata?.userId !== userId) {
-      throw new ForbiddenException('Unauthorized access to session');
+    try {
+      const session = await this.stripeService.retrieveSession(sessionId);
+      
+      // Verify the session belongs to the requesting user
+      if (session.metadata?.userId !== userId) {
+        throw new ForbiddenException('Unauthorized access to session');
+      }
+      
+      return {
+        status: session.payment_status,
+        customerEmail: session.customer_email,
+        amountTotal: session.amount_total,
+      };
+    } catch (error: unknown) {
+      if (error instanceof ForbiddenException) throw error;
+      
+      const errorMessage = error instanceof Error ? error.message : 'Session not found';
+      throw new HttpException(errorMessage, HttpStatus.NOT_FOUND);
     }
-    return {
-      status: session.payment_status,
-      customerEmail: session.customer_email,
-      amountTotal: session.amount_total,
-    };
   }
 }

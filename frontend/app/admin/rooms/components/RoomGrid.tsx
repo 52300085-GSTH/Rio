@@ -19,9 +19,46 @@ import {
     Eye,
     Users,
     ImageOff,
+    Clock,
+    XCircle,
 } from "lucide-react";
 import { Room } from "@/types/room";
 import { getStatusConfig, getAmenityIcon, formatCurrency } from "./room-utils";
+import { useState, useEffect } from "react";
+
+function CountdownTimer({ expiryTime }: { expiryTime: string }) {
+    const [timeLeft, setTimeLeft] = useState<string>("");
+
+    useEffect(() => {
+        const calculateTimeLeft = () => {
+            const now = new Date().getTime();
+            const target = new Date(expiryTime).getTime();
+            const diff = target - now;
+
+            if (diff <= 0) {
+                setTimeLeft("Hết hạn");
+            } else {
+                const minutes = Math.floor(diff / (1000 * 60));
+                const seconds = Math.floor((diff % (1000 * 60)) / 1000);
+                setTimeLeft(`${minutes}:${seconds.toString().padStart(2, "0")}`);
+            }
+        };
+
+        calculateTimeLeft();
+        const interval = setInterval(calculateTimeLeft, 1000);
+
+        return () => clearInterval(interval);
+    }, [expiryTime]);
+
+    if (timeLeft === "Hết hạn") return null;
+
+    return (
+        <Badge variant="outline" className="bg-yellow-50 text-yellow-700 border-yellow-200 font-mono text-xs py-0.5 h-6">
+            <Clock className="h-3 w-3 mr-1" />
+            {timeLeft}
+        </Badge>
+    );
+}
 
 interface RoomGridProps {
     rooms: Room[];
@@ -36,6 +73,7 @@ interface RoomGridProps {
     onEdit?: (room: Room) => void;
     onDelete?: (room: Room) => void;
     onForceUnlock?: (room: Room) => void;
+    onForceReleaseHold?: (room: Room) => void;
 }
 
 interface RoomCardProps {
@@ -44,6 +82,7 @@ interface RoomCardProps {
     onEdit?: (room: Room) => void;
     onDelete?: (room: Room) => void;
     onForceUnlock?: (room: Room) => void;
+    onForceReleaseHold?: (room: Room) => void;
 }
 
 function RoomCardSkeleton() {
@@ -69,7 +108,7 @@ function RoomCardSkeleton() {
     );
 }
 
-function RoomCard({ room, onView, onEdit, onDelete, onForceUnlock }: RoomCardProps) {
+function RoomCard({ room, onView, onEdit, onDelete, onForceUnlock, onForceReleaseHold }: RoomCardProps) {
     const statusConfig = getStatusConfig(room.status);
     const roomType = room.roomType;
 
@@ -77,8 +116,14 @@ function RoomCard({ room, onView, onEdit, onDelete, onForceUnlock }: RoomCardPro
     const primaryImage = roomType?.images?.find(img => img.isPrimary) || roomType?.images?.[0];
     const imageUrl = primaryImage?.url;
 
+    const isHolding = room.status === "HOLDING";
+    const isBooked = room.status === "BOOKED";
+
     return (
-        <Card className={`border-0 border-l-4 ${statusConfig.borderColor} shadow-lg shadow-slate-200/50 dark:shadow-slate-900/50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm rounded-xl overflow-hidden hover:shadow-xl transition-all duration-300 group`}>
+        <Card 
+            className={`border-0 border-l-4 ${statusConfig.borderColor} shadow-lg shadow-slate-200/50 dark:shadow-slate-900/50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm rounded-xl overflow-hidden hover:shadow-xl transition-all duration-300 group ${isHolding ? "opacity-60 grayscale-[0.5]" : ""}`}
+            title={isHolding ? "Phòng đang được người khác giữ" : ""}
+        >
             {/* Room Image or Pastel Placeholder */}
             <div className={`h-40 relative ${imageUrl ? 'bg-slate-100 dark:bg-slate-800' : statusConfig.softBg}`}>
                 {imageUrl ? (
@@ -105,7 +150,7 @@ function RoomCard({ room, onView, onEdit, onDelete, onForceUnlock }: RoomCardPro
                     </div>
                 )}
 
-                {/* Overlay Text (Only visible if there is an image, otherwise text is properly shown in placeholder) */}
+                {/* Overlay Text */}
                 {imageUrl && (
                     <div className="absolute bottom-3 left-3 z-10">
                         <p className="text-white/80 text-xs font-medium uppercase tracking-wider">{roomType?.name || "Unknown"}</p>
@@ -114,16 +159,21 @@ function RoomCard({ room, onView, onEdit, onDelete, onForceUnlock }: RoomCardPro
                 )}
 
                 {/* Status Badge */}
-                <Badge
-                    variant="secondary"
-                    className={`absolute top-3 right-3 ${statusConfig.className} border-0 font-semibold shadow-sm backdrop-blur-md`}
-                >
-                    {statusConfig.label}
-                </Badge>
+                <div className="absolute top-3 right-3 flex flex-col items-end gap-1.5">
+                    <Badge
+                        variant="secondary"
+                        className={`border-0 font-semibold shadow-sm backdrop-blur-md ${statusConfig.className} ${isBooked ? "animate-pulse" : ""}`}
+                    >
+                        {statusConfig.label}
+                    </Badge>
+                    {isHolding && room.expiryTime && (
+                        <CountdownTimer expiryTime={room.expiryTime} />
+                    )}
+                </div>
             </div>
 
             <CardContent className="p-4">
-                {/* Info Text (If image exists, room number is on image. If no image, show room number here clearly) */}
+                {/* Info Text */}
                 {!imageUrl && (
                     <div className="mb-3">
                         <p className={`text-2xl font-bold ${statusConfig.textColor}`}>Phòng {room.roomNumber}</p>
@@ -154,15 +204,22 @@ function RoomCard({ room, onView, onEdit, onDelete, onForceUnlock }: RoomCardPro
                 <div className="grid grid-cols-[1fr,auto] gap-2 mt-4">
                     {/* Primary Quick Action Button */}
                     <Button
+                        disabled={isBooked}
                         className={`w-full shadow-sm ${room.status === 'AVAILABLE'
-                                ? 'bg-green-600 hover:bg-green-700 text-white'
-                                : room.status === 'LOCKED'
-                                    ? 'bg-yellow-600 hover:bg-yellow-700 text-white'
+                            ? 'bg-green-600 hover:bg-green-700 text-white'
+                            : room.status === 'LOCKED'
+                                ? 'bg-yellow-600 hover:bg-yellow-700 text-white'
                                 : room.status === 'OCCUPIED'
                                     ? 'bg-red-600 hover:bg-red-700 text-white'
-                                    : 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                                    : isHolding
+                                        ? 'bg-yellow-500 hover:bg-yellow-600 text-white'
+                                        : 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
                             }`}
                         onClick={() => {
+                            if (isHolding && onForceReleaseHold) {
+                                onForceReleaseHold(room);
+                                return;
+                            }
                             if (room.status === "LOCKED" && onForceUnlock) {
                                 onForceUnlock(room);
                                 return;
@@ -170,7 +227,12 @@ function RoomCard({ room, onView, onEdit, onDelete, onForceUnlock }: RoomCardPro
                             onView?.(room);
                         }}
                     >
-                        {statusConfig.actionLabel}
+                        {isHolding ? (
+                            <>
+                                <XCircle className="h-4 w-4 mr-2" />
+                                Hủy giữ chỗ
+                            </>
+                        ) : statusConfig.actionLabel}
                     </Button>
 
                     {/* Secondary Actions Menu */}
@@ -221,6 +283,7 @@ export function RoomGrid({
     onEdit,
     onDelete,
     onForceUnlock,
+    onForceReleaseHold,
 }: RoomGridProps) {
     // Calculate pagination
     const totalItems = rooms.length;
@@ -263,6 +326,7 @@ export function RoomGrid({
                         onEdit={onEdit}
                         onDelete={onDelete}
                         onForceUnlock={onForceUnlock}
+                        onForceReleaseHold={onForceReleaseHold}
                     />
                 ))}
             </div>

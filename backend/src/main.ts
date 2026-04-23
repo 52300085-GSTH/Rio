@@ -2,17 +2,36 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { Logger } from 'nestjs-pino';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
-import compression from 'compression';
+import compression = require('compression');
 import { json } from 'express';
 
 async function bootstrap() {
+  // Khởi tạo app với rawBody để xử lý Stripe Webhooks
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
-    rawBody: true, // Enable raw body for webhooks
+    rawBody: true, 
   });
+
+  // 1. Sử dụng Logger của Pino
   app.useLogger(app.get(Logger));
-  app.use(compression());
+
+  // 2. Tự động validate DTO đầu vào (Đã chuyển sang dùng ZodValidationPipe ở controller)
+  // app.useGlobalPipes(
+  //   new ValidationPipe({
+  //     whitelist: true,
+  //     forbidNonWhitelisted: true,
+  //     transform: true,
+  //   }),
+  // );
+
+  // 3. Tối ưu hiệu năng và bảo mật
+  // Gọi compression() sau khi đã import đúng cách
+  app.use(compression()); 
+  
+  app.use(json({ limit: '10mb' })); 
+  
   app.use(
     helmet({
       contentSecurityPolicy: {
@@ -26,10 +45,23 @@ async function bootstrap() {
       crossOriginResourcePolicy: { policy: 'cross-origin' },
     }),
   );
+
+  // 4. Cấu hình CORS
   app.enableCors({
-    origin: 'http://localhost:3000', // Chỉ cho phép Next.js gọi
-    credentials: true, // Cho phép gửi cookie/token
+    origin: ['http://localhost:3000', 'http://127.0.0.1:3000'],
+    credentials: true, 
+    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
+    allowedHeaders: 'Content-Type, Accept, Authorization, stripe-signature',
   });
-  await app.listen(3001);
+
+  // 5. Chạy server
+  const port = process.env.PORT || 3001;
+  await app.listen(port);
+  
+  console.log(`🚀 Server is running on: http://localhost:${port}`);
 }
-bootstrap();
+
+bootstrap().catch((err) => {
+  console.error('💥 Error during bootstrap:', err);
+  process.exit(1);
+});

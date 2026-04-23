@@ -11,6 +11,7 @@ import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import {
     Check,
     CreditCard,
@@ -60,6 +61,12 @@ function BookingContent() {
     const [currentStep, setCurrentStep] = useState(0);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
+    // QR Code Mock Payment state
+    const [showQrModal, setShowQrModal] = useState(false);
+    const [createdBookingId, setCreatedBookingId] = useState<string | null>(null);
+    const [qrCountdown, setQrCountdown] = useState(300); // 5 minutes
+    const [isConfirmingPayment, setIsConfirmingPayment] = useState(false);
+
     // Guest details form state
     const [guestDetails, setGuestDetails] = useState({
         fullName: user?.fullName || "",
@@ -94,6 +101,67 @@ function BookingContent() {
     const subtotal = roomType ? roomType.basePrice * nights : 0;
     const serviceFee = Math.round(subtotal * 0.1);
     const totalPrice = subtotal + serviceFee;
+
+    // Countdown timer for QR
+    useEffect(() => {
+        let timer: NodeJS.Timeout;
+        if (showQrModal && qrCountdown > 0) {
+            timer = setInterval(() => {
+                setQrCountdown((prev) => prev - 1);
+            }, 1000);
+        } else if (showQrModal && qrCountdown === 0) {
+            // Hết giờ → hủy booking ngay lập tức, giải phóng phòng
+            if (createdBookingId) {
+                bookingsApi.cancelPendingBooking(createdBookingId).catch(() => {});
+            }
+            toast.error("Hết thời gian thanh toán", {
+                description: "Đơn đặt phòng đã bị hủy. Vui lòng đặt lại nếu bạn vẫn muốn tiếp tục.",
+            });
+            setShowQrModal(false);
+            setCreatedBookingId(null);
+        }
+        return () => clearInterval(timer);
+    }, [showQrModal, qrCountdown, createdBookingId]);
+
+    const formatTime = (seconds: number) => {
+        const m = Math.floor(seconds / 60);
+        const s = seconds % 60;
+        return `${m}:${s.toString().padStart(2, "0")}`;
+    };
+
+    // Khi user đóng modal QR (bấm X hoặc click ngoài) → hủy booking ngay
+    const handleCloseQrModal = async (open: boolean) => {
+        if (isConfirmingPayment) return; // Đang xác nhận thì không cho đóng
+        if (!open && createdBookingId) {
+            try {
+                await bookingsApi.cancelPendingBooking(createdBookingId);
+                toast.info("Đã hủy thanh toán", {
+                    description: "Phòng đã được giải phóng cho người khác.",
+                });
+            } catch {
+                // Nếu lỗi thì cron job sẽ tự dọn dẹp
+            }
+            setCreatedBookingId(null);
+        }
+        setShowQrModal(open);
+    };
+
+    const handleSimulatePayment = async () => {
+        if (!createdBookingId) return;
+        setIsConfirmingPayment(true);
+        try {
+            await bookingsApi.confirmPayment(createdBookingId);
+            toast.success("Thanh toán thành công!", {
+                description: "Đơn đặt phòng của bạn đã được xác nhận.",
+            });
+            router.push(`/booking/success?booking_id=${createdBookingId}`);
+        } catch (error: any) {
+            toast.error("Lỗi xác nhận thanh toán", {
+                description: error.response?.data?.message || "Vui lòng thử lại",
+            });
+            setIsConfirmingPayment(false);
+        }
+    };
 
     const progress = ((currentStep + 1) / STEPS.length) * 100;
 
@@ -141,6 +209,7 @@ function BookingContent() {
                 checkInDate: checkInDate.toISOString(),
                 checkOutDate: checkOutDate.toISOString(),
                 numberOfRooms: 1,
+                userId: user.id,
             };
 
             const availability = await roomsApi.checkAvailability(availabilityData);
@@ -178,6 +247,13 @@ function BookingContent() {
 
             const booking = await bookingsApi.createBooking(bookingData);
 
+            // BỎ QUA STRIPE - Sử dụng Modal QR Code giả lập
+            setCreatedBookingId(booking.id);
+            setQrCountdown(300); // 5 phút đếm ngược
+            setShowQrModal(true);
+            setIsSubmitting(false);
+
+            /* CODE STRIPE GỐC (ĐÃ COMMENT)
             // Step 3: Create Stripe checkout session
             const stripeSession = await stripeApi.createCheckoutSession(booking.id);
 
@@ -187,6 +263,7 @@ function BookingContent() {
             } else {
                 throw new Error("No checkout URL returned");
             }
+            */
         } catch (error: any) {
             console.error("Booking error:", error);
             toast.error("Có lỗi xảy ra", {
@@ -495,7 +572,7 @@ function BookingContent() {
                                             ) : (
                                                 <>
                                                     <CreditCard className="h-4 w-4 mr-2" />
-                                                    Thanh toán với Stripe
+                                                    Tạo mã QR thanh toán
                                                 </>
                                             )}
                                         </Button>
@@ -545,6 +622,57 @@ function BookingContent() {
                     </div>
                 </div>
             </div>
+
+            {/* QR Code Payment Modal */}
+            <Dialog open={showQrModal} onOpenChange={handleCloseQrModal}>
+                <DialogContent className="sm:max-w-md text-center">
+                    <DialogHeader>
+                        <DialogTitle className="text-center text-xl">Thanh toán chuyển khoản</DialogTitle>
+                        <DialogDescription className="text-center">
+                            Quét mã QR bằng ứng dụng ngân hàng để thanh toán
+                        </DialogDescription>
+                    </DialogHeader>
+                    
+                    <div className="flex flex-col items-center justify-center py-4 space-y-4">
+                        <div className="bg-white p-4 rounded-xl border-2 border-slate-100 shadow-sm relative">
+                            {/* Fake QR image */}
+                            <Image 
+                                src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=ThanhToanDonHang_${createdBookingId}`}
+                                alt="QR Code"
+                                width={200}
+                                height={200}
+                                className="rounded"
+                            />
+                            {/* Overlay countdown */}
+                            <div className="absolute top-2 right-2 bg-orange-600 text-white px-2 py-1 rounded-md text-sm font-bold shadow-md">
+                                {formatTime(qrCountdown)}
+                            </div>
+                        </div>
+
+                        <div className="space-y-1 text-sm text-slate-600 dark:text-slate-300">
+                            <p>Số tiền: <strong className="text-orange-600 text-lg">{formatCurrency(totalPrice)}</strong></p>
+                            <p>Đơn hàng: <strong>#{createdBookingId?.substring(0, 8).toUpperCase()}</strong></p>
+                        </div>
+                    </div>
+
+                    <div className="flex justify-center pt-2">
+                        <Button 
+                            onClick={handleSimulatePayment}
+                            disabled={isConfirmingPayment || qrCountdown === 0}
+                            className="bg-green-600 hover:bg-green-700 w-full font-semibold cursor-pointer"
+                        >
+                            {isConfirmingPayment ? (
+                                <>
+                                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                                    Đang xác nhận...
+                                </>
+                            ) : (
+                                "Tôi đã chuyển khoản xong"
+                            )}
+                        </Button>
+                    </div>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }

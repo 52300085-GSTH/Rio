@@ -10,19 +10,6 @@ export const api = axios.create({
   withCredentials: true,
 });
 
-// Token refresh state
-let isRefreshing = false;
-let refreshSubscribers: Array<(token: string) => void> = [];
-
-const onRefreshed = (token: string) => {
-  refreshSubscribers.forEach((callback) => callback(token));
-  refreshSubscribers = [];
-};
-
-const addRefreshSubscriber = (callback: (token: string) => void) => {
-  refreshSubscribers.push(callback);
-};
-
 // Request interceptor to add token
 api.interceptors.request.use(
   (config) => {
@@ -37,82 +24,24 @@ api.interceptors.request.use(
   }
 );
 
-// Response interceptor with token refresh logic
+// Response interceptor to handle errors
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
-    const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
-
-    // If error is 401 and we haven't retried yet
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      if (isRefreshing) {
-        // If already refreshing, wait for the new token
-        return new Promise((resolve) => {
-          addRefreshSubscriber((token: string) => {
-            if (originalRequest.headers) {
-              originalRequest.headers.Authorization = `Bearer ${token}`;
-            }
-            resolve(api(originalRequest));
-          });
-        });
-      }
-
-      originalRequest._retry = true;
-      isRefreshing = true;
-
-      try {
-        const refreshToken = localStorage.getItem('refresh_token');
-        
-        if (!refreshToken) {
-          throw new Error('No refresh token available');
-        }
-
-        // Call refresh endpoint
-        const response = await axios.post(`${API_URL}/passkey/refresh`, {
-          refreshToken,
-        });
-
-        const { access_token, refresh_token } = response.data;
-
-        // Store new tokens
-        localStorage.setItem('auth_token', access_token);
-        localStorage.setItem('refresh_token', refresh_token);
-
-        // Update authorization header
-        if (originalRequest.headers) {
-          originalRequest.headers.Authorization = `Bearer ${access_token}`;
-        }
-
-        // Notify all subscribers
-        onRefreshed(access_token);
-        isRefreshing = false;
-
-        // Retry original request
-        return api(originalRequest);
-      } catch (refreshError) {
-        // Refresh failed, clear tokens and redirect to login
-        isRefreshing = false;
-        localStorage.removeItem('auth_token');
-        localStorage.removeItem('refresh_token');
-        localStorage.removeItem('user');
-
-        // Redirect to login if not already there
-        if (typeof window !== 'undefined' && !window.location.pathname.includes('/auth')) {
-          window.location.href = '/auth/login';
-        }
-
-        return Promise.reject(refreshError);
-      }
-    }
-
-    // For other errors or if refresh fails
+    // If error is 401 (Unauthorized)
     if (error.response?.status === 401) {
+      // Clear local storage and cookies
       localStorage.removeItem('auth_token');
-      localStorage.removeItem('refresh_token');
+      localStorage.removeItem('refresh_token'); // Keep this just in case anything else uses it
       localStorage.removeItem('user');
+      localStorage.removeItem('auth-storage'); // Zustand persist key
 
+      // Clear auth cookie
+      document.cookie = "auth_token=; path=/; max-age=0; SameSite=Lax";
+
+      // Redirect to login if not already there
       if (typeof window !== 'undefined' && !window.location.pathname.includes('/auth')) {
-        window.location.href = '/auth/login';
+        window.location.href = '/auth/login?reason=session_expired';
       }
     }
 
