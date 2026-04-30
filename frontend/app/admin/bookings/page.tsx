@@ -84,6 +84,20 @@ export default function AdminBookingsPage() {
         updateStatusMutation.mutate({ id: booking.id, status: "CONFIRMED" });
     };
 
+    const handleCheckIn = (booking: Booking) => {
+        if (confirm(`Thực hiện Check-in cho đơn ${booking.bookingCode}?`)) {
+            updateStatusMutation.mutate({ id: booking.id, status: "CHECKED_IN" });
+        }
+    };
+
+    const handleCheckOut = (booking: Booking) => {
+        // Here we could redirect to a checkout page with invoice details
+        // For now, let's just update the status if confirmed
+        if (confirm(`Thực hiện Check-out cho đơn ${booking.bookingCode}?`)) {
+            updateStatusMutation.mutate({ id: booking.id, status: "CHECKED_OUT" });
+        }
+    };
+
     const handleAddService = (booking: Booking) => {
         setAddServiceBooking(booking);
     };
@@ -192,6 +206,8 @@ export default function AdminBookingsPage() {
                 onEdit={handleEdit}
                 onCancel={handleCancel}
                 onApprove={handleApprove}
+                onCheckIn={handleCheckIn}
+                onCheckOut={handleCheckOut}
                 onAddService={handleAddService}
             />
 

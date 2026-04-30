@@ -92,4 +92,19 @@ export const bookingsApi = {
     });
     return response.data;
   },
+  /**
+   * Get room map for Admin (Real-time occupancy)
+   */
+  getAdminRoomMap: async (): Promise<any[]> => {
+    const response = await api.get<any[]>("/bookings/admin/room-map");
+    return response.data;
+  },
+
+  /**
+   * Get stats for Admin Dashboard
+   */
+  getAdminStats: async (): Promise<any> => {
+    const response = await api.get<any>("/bookings/admin/stats");
+    return response.data;
+  },
 };

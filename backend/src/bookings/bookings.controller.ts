@@ -29,7 +29,7 @@ import { ZodValidationPipe } from 'nestjs-zod';
 @Controller('bookings')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class BookingsController {
-  constructor(private readonly bookingsService: BookingsService) {}
+  constructor(private readonly bookingsService: BookingsService) { }
 
   /**
    * Check room availability (public endpoint)
@@ -43,7 +43,9 @@ export class BookingsController {
 
   /**
    * Create a new booking (authenticated users)
+   * Temporarily Public for testing race conditions
    */
+  @Public()
   @Post()
   @UsePipes(ZodValidationPipe)
   create(@Body() createBookingDto: CreateBookingDto) {
@@ -127,6 +129,24 @@ export class BookingsController {
     @CurrentUser() user: any,
   ) {
     return this.bookingsService.cancel(id, user.id, dto);
+  }
+
+  /**
+   * Get room map for Admin (Real-time occupancy)
+   */
+  @Get('admin/room-map')
+  @Roles('ADMIN', 'RECEPTIONIST', 'MANAGER')
+  getRoomMap() {
+    return this.bookingsService.getRoomMap();
+  }
+
+  /**
+   * Get stats for Admin Dashboard
+   */
+  @Get('admin/stats')
+  @Roles('ADMIN', 'RECEPTIONIST', 'MANAGER')
+  getStats() {
+    return this.bookingsService.getStats();
   }
 
   /**

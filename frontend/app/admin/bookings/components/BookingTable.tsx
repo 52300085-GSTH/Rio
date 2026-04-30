@@ -38,6 +38,8 @@ interface BookingTableProps {
     onEdit: (booking: Booking) => void;
     onCancel: (booking: Booking) => void;
     onApprove: (booking: Booking) => void;
+    onCheckIn: (booking: Booking) => void;
+    onCheckOut: (booking: Booking) => void;
     onAddService?: (booking: Booking) => void;
 }
 
@@ -80,7 +82,7 @@ const getStatusConfig = (status: BookingStatus) => {
     }
 };
 
-export function BookingTable({ bookings, onView, onEdit, onCancel, onApprove, onAddService }: BookingTableProps) {
+export function BookingTable({ bookings, onView, onEdit, onCancel, onApprove, onCheckIn, onCheckOut, onAddService }: BookingTableProps) {
     if (bookings.length === 0) {
         return (
             <Card className="border-0 shadow-lg rounded-2xl">
@@ -163,16 +165,39 @@ export function BookingTable({ bookings, onView, onEdit, onCancel, onApprove, on
                                                 </>
                                             )}
 
+                                            {/* Check-in button for CONFIRMED bookings */}
+                                            {booking.status === 'CONFIRMED' && (
+                                                <Button
+                                                    size="sm"
+                                                    className="h-8 rounded-lg bg-blue-100 text-blue-600 hover:bg-blue-200 hover:text-blue-700 shadow-none cursor-pointer gap-1"
+                                                    onClick={() => onCheckIn(booking)}
+                                                >
+                                                    <CheckCircle2 className="h-4 w-4" />
+                                                    <span>Check-in</span>
+                                                </Button>
+                                            )}
+
+                                            {/* Check-out button for CHECKED_IN bookings */}
+                                            {booking.status === 'CHECKED_IN' && (
+                                                <Button
+                                                    size="sm"
+                                                    className="h-8 rounded-lg bg-orange-100 text-orange-600 hover:bg-orange-200 hover:text-orange-700 shadow-none cursor-pointer gap-1"
+                                                    onClick={() => onCheckOut(booking)}
+                                                >
+                                                    <Receipt className="h-4 w-4" />
+                                                    <span>Check-out</span>
+                                                </Button>
+                                            )}
+
                                             {/* Add Service button for CHECKED_IN bookings */}
                                             {booking.status === 'CHECKED_IN' && onAddService && (
                                                 <Button
-                                                    size="sm"
-                                                    className="h-8 rounded-lg bg-purple-100 text-purple-600 hover:bg-purple-200 hover:text-purple-700 shadow-none cursor-pointer gap-1"
+                                                    size="icon"
+                                                    className="h-8 w-8 rounded-full bg-purple-100 text-purple-600 hover:bg-purple-200 hover:text-purple-700 shadow-none cursor-pointer"
                                                     onClick={() => onAddService(booking)}
                                                     title="Thêm dịch vụ"
                                                 >
                                                     <HandPlatter className="h-4 w-4" />
-                                                    <span className="hidden xl:inline">Thêm dịch vụ</span>
                                                 </Button>
                                             )}
 

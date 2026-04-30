@@ -200,6 +200,13 @@ export default function AdminRoomsPage() {
         });
     };
 
+    const handleQuickStatusUpdate = (room: Room, status: RoomStatus) => {
+        updateMutation.mutate({
+            id: room.id,
+            data: { status },
+        });
+    };
+
     const handleDeleteRoom = () => {
         if (deletingRoom) {
             deleteMutation.mutate(deletingRoom.id);
@@ -251,12 +258,9 @@ export default function AdminRoomsPage() {
             <RoomGrid
                 rooms={filteredRooms}
                 isLoading={roomsLoading}
-                currentPage={currentPage}
-                pageSize={pageSize}
-                onPageChange={setCurrentPage}
-                onPageSizeChange={setPageSize}
                 onView={setViewingRoom}
                 onEdit={handleOpenEdit}
+                onStatusChange={handleQuickStatusUpdate}
                 onDelete={setDeletingRoom}
             />
 

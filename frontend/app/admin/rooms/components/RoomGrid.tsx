@@ -26,14 +26,10 @@ import { getStatusConfig, getAmenityIcon, formatCurrency } from "./room-utils";
 interface RoomGridProps {
     rooms: Room[];
     isLoading?: boolean;
-    // Pagination props
-    currentPage?: number;
-    pageSize?: number;
-    onPageChange?: (page: number) => void;
-    onPageSizeChange?: (pageSize: number) => void;
     // Action props
     onView?: (room: Room) => void;
     onEdit?: (room: Room) => void;
+    onStatusChange?: (room: Room, status: RoomStatus) => void;
     onDelete?: (room: Room) => void;
 }
 
@@ -41,6 +37,7 @@ interface RoomCardProps {
     room: Room;
     onView?: (room: Room) => void;
     onEdit?: (room: Room) => void;
+    onStatusChange?: (room: Room, status: RoomStatus) => void;
     onDelete?: (room: Room) => void;
 }
 
@@ -67,7 +64,7 @@ function RoomCardSkeleton() {
     );
 }
 
-function RoomCard({ room, onView, onEdit, onDelete }: RoomCardProps) {
+function RoomCard({ room, onView, onEdit, onStatusChange, onDelete }: RoomCardProps) {
     const statusConfig = getStatusConfig(room.status);
     const roomType = room.roomType;
 
@@ -154,13 +151,22 @@ function RoomCard({ room, onView, onEdit, onDelete }: RoomCardProps) {
                     <Button
                         className={`w-full shadow-sm ${room.status === 'AVAILABLE'
                                 ? 'bg-green-600 hover:bg-green-700 text-white'
-                                : room.status === 'OCCUPIED'
-                                    ? 'bg-red-600 hover:bg-red-700 text-white'
-                                    : 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                                : room.status === 'CLEANING'
+                                    ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                                    : room.status === 'OCCUPIED'
+                                        ? 'bg-red-600 hover:bg-red-700 text-white'
+                                        : 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
                             }`}
-                        onClick={() => onView?.(room)} // Placeholder for specific actions
+                        onClick={() => {
+                            if (room.status === 'CLEANING') {
+                                // Quick action to complete cleaning
+                                onStatusChange?.(room, 'AVAILABLE');
+                            } else {
+                                onView?.(room);
+                            }
+                        }}
                     >
-                        {statusConfig.actionLabel}
+                        {room.status === 'CLEANING' ? 'Hoàn tất dọn dẹp' : statusConfig.actionLabel}
                     </Button>
 
                     {/* Secondary Actions Menu */}
@@ -203,29 +209,17 @@ function RoomCard({ room, onView, onEdit, onDelete }: RoomCardProps) {
 export function RoomGrid({
     rooms,
     isLoading,
-    currentPage = 1,
-    pageSize = 6,
-    onPageChange,
-    onPageSizeChange,
     onView,
     onEdit,
+    onStatusChange,
     onDelete,
 }: RoomGridProps) {
-    // Calculate pagination
-    const totalItems = rooms.length;
-    const totalPages = Math.ceil(totalItems / pageSize);
-    const startIndex = (currentPage - 1) * pageSize;
-    const endIndex = startIndex + pageSize;
-    const paginatedRooms = rooms.slice(startIndex, endIndex);
-
     if (isLoading) {
         return (
-            <div className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {[...Array(pageSize)].map((_, i) => (
-                        <RoomCardSkeleton key={i} />
-                    ))}
-                </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {[...Array(6)].map((_, i) => (
+                    <RoomCardSkeleton key={i} />
+                ))}
             </div>
         );
     }
@@ -234,40 +228,58 @@ export function RoomGrid({
         return (
             <Card className="border-0 shadow-lg rounded-2xl">
                 <CardContent className="p-8 text-center text-muted-foreground">
-                    Không tìm thấy phòng nào
+                    Không tìm thấy phòng nào phù hợp với bộ lọc
                 </CardContent>
             </Card>
         );
     }
 
-    return (
-        <div className="space-y-4">
-            {/* Room Cards Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {paginatedRooms.map((room) => (
-                    <RoomCard
-                        key={room.id}
-                        room={room}
-                        onView={onView}
-                        onEdit={onEdit}
-                        onDelete={onDelete}
-                    />
-                ))}
-            </div>
+    // Group rooms by floor
+    const roomsByFloor = rooms.reduce((acc, room) => {
+        const floor = room.floor || 0;
+        if (!acc[floor]) acc[floor] = [];
+        acc[floor].push(room);
+        return acc;
+    }, {} as Record<number, Room[]>);
 
-            {/* Pagination */}
-            {onPageChange && (
-                <Pagination
-                    currentPage={currentPage}
-                    totalPages={totalPages}
-                    totalItems={totalItems}
-                    pageSize={pageSize}
-                    pageSizeOptions={[6, 9, 12, 24]}
-                    onPageChange={onPageChange}
-                    onPageSizeChange={onPageSizeChange}
-                    showPageSizeSelector={!!onPageSizeChange}
-                />
-            )}
+    // Sort floors in descending order
+    const sortedFloors = Object.keys(roomsByFloor)
+        .map(Number)
+        .sort((a, b) => b - a);
+
+    return (
+        <div className="space-y-10">
+            {sortedFloors.map((floor) => (
+                <div key={floor} className="space-y-4">
+                    <div className="flex items-center gap-4">
+                        <div className="h-8 w-1 bg-primary rounded-full" />
+                        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">
+                            Tầng {floor === 0 ? "G (Trệt)" : floor}
+                        </h2>
+                        <Badge variant="outline" className="bg-slate-100 dark:bg-slate-800 border-0">
+                            {roomsByFloor[floor].length} phòng
+                        </Badge>
+                        <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                        {roomsByFloor[floor]
+                            .sort((a, b) => a.roomNumber.localeCompare(b.roomNumber))
+                            .map((room) => (
+                                <RoomCard
+                                    key={room.id}
+                                    room={room}
+                                    onView={onView}
+                                    onEdit={onEdit}
+                                    onStatusChange={onStatusChange}
+                                    onDelete={onDelete}
+                                />
+                            ))}
+                    </div>
+                </div>
+            ))}
         </div>
     );
 }
+
+const handleEditWithLog = false; // Internal flag for debugging if needed
