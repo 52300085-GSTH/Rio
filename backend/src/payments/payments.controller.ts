@@ -7,6 +7,11 @@ import { UpdatePaymentDto } from './dto/update-payment.dto';
 export class PaymentsController {
   constructor(private readonly paymentsService: PaymentsService) {}
 
+  @Post(':bookingId/mock-confirm')
+  mockConfirm(@Param('bookingId') bookingId: string) {
+    return this.paymentsService.mockConfirm(bookingId);
+  }
+
   @Post()
   create(@Body() createPaymentDto: CreatePaymentDto) {
     return this.paymentsService.create(createPaymentDto);

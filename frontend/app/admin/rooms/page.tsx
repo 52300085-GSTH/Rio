@@ -3,20 +3,22 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { roomsApi } from "@/services/rooms.api";
+import { roomsApi, CreateRoomData } from "@/services/rooms.api";
 import { Room, RoomStatus } from "@/types/room";
+import { Button } from "@/components/ui/button";
 import {
-    RoomStatsCards,
-    RoomFilters,
-    RoomGrid,
     AddRoomDialog,
     EditRoomDialog,
     DeleteRoomDialog,
+    RoomFilters,
+    RoomStatsCards,
+    RoomGrid,
     ViewRoomDialog,
     NewRoomData,
     EditRoomData,
 } from "./components";
 import { AddRoomTypeDialog } from "./components/AddRoomTypeDialog";
+import WalkInBookingModal from "@/components/features/admin/walk-in-booking-modal";
 
 const defaultNewRoom: NewRoomData = {
     roomNumber: "",
@@ -39,8 +41,6 @@ export default function AdminRoomsPage() {
     const [searchQuery, setSearchQuery] = useState("");
     const [typeFilter, setTypeFilter] = useState("all");
     const [statusFilter, setStatusFilter] = useState("all");
-
-    // Pagination state
     const [currentPage, setCurrentPage] = useState(1);
     const [pageSize, setPageSize] = useState(6);
 
@@ -51,6 +51,9 @@ export default function AdminRoomsPage() {
     const [editData, setEditData] = useState<EditRoomData>(defaultEditRoom);
     const [deletingRoom, setDeletingRoom] = useState<Room | null>(null);
     const [viewingRoom, setViewingRoom] = useState<Room | null>(null);
+    const [isWalkInModalOpen, setIsWalkInModalOpen] = useState(false);
+    const [selectedRoomForBooking, setSelectedRoomForBooking] = useState<Room | null>(null);
+    const [selectedRoomsForBooking, setSelectedRoomsForBooking] = useState<Room[]>([]);
 
     // Fetch rooms
     const {
@@ -200,6 +203,25 @@ export default function AdminRoomsPage() {
         });
     };
 
+    const handleQuickStatusUpdate = (room: Room, status: RoomStatus) => {
+        updateMutation.mutate({
+            id: room.id,
+            data: { status },
+        });
+    };
+
+    const handleOpenWalkIn = (room?: Room) => {
+        setSelectedRoomForBooking(room || null);
+        setSelectedRoomsForBooking(room ? [room] : []);
+        setIsWalkInModalOpen(true);
+    };
+
+    const handleMultiBook = (rooms: Room[]) => {
+        setSelectedRoomsForBooking(rooms);
+        setSelectedRoomForBooking(null);
+        setIsWalkInModalOpen(true);
+    };
+
     const handleDeleteRoom = () => {
         if (deletingRoom) {
             deleteMutation.mutate(deletingRoom.id);
@@ -220,6 +242,13 @@ export default function AdminRoomsPage() {
                 </div>
 
                 <div className="flex gap-2">
+                    <Button 
+                        variant="outline" 
+                        className="rounded-xl border-orange-200 hover:bg-orange-50 text-orange-600"
+                        onClick={() => handleOpenWalkIn()}
+                    >
+                        Đặt phòng vãng lai
+                    </Button>
                     <AddRoomTypeDialog />
                     <AddRoomDialog
                         isOpen={isAddDialogOpen}
@@ -251,12 +280,11 @@ export default function AdminRoomsPage() {
             <RoomGrid
                 rooms={filteredRooms}
                 isLoading={roomsLoading}
-                currentPage={currentPage}
-                pageSize={pageSize}
-                onPageChange={setCurrentPage}
-                onPageSizeChange={setPageSize}
                 onView={setViewingRoom}
                 onEdit={handleOpenEdit}
+                onBook={handleOpenWalkIn}
+                onMultiBook={handleMultiBook}
+                onStatusChange={handleQuickStatusUpdate}
                 onDelete={setDeletingRoom}
             />
 
@@ -283,6 +311,20 @@ export default function AdminRoomsPage() {
             <ViewRoomDialog
                 room={viewingRoom}
                 onClose={() => setViewingRoom(null)}
+            />
+
+            <WalkInBookingModal 
+                isOpen={isWalkInModalOpen}
+                onClose={() => {
+                    setIsWalkInModalOpen(false);
+                    setSelectedRoomForBooking(null);
+                    setSelectedRoomsForBooking([]);
+                }}
+                selectedRoom={selectedRoomForBooking}
+                selectedRooms={selectedRoomsForBooking}
+                onSuccess={() => {
+                    queryClient.invalidateQueries({ queryKey: ["rooms"] });
+                }}
             />
         </div>
     );

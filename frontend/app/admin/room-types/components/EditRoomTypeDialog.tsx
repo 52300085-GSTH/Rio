@@ -121,7 +121,7 @@ export function EditRoomTypeDialog({ roomType, onClose }: EditRoomTypeDialogProp
         const data: Partial<CreateRoomTypeData> = {
             name: formData.name,
             description: formData.description || undefined,
-            basePrice: parseFloat(formData.basePrice),
+            basePrice: parseFloat(formData.basePrice.replace(/[^0-9.-]+/g, "")),
             capacity: parseInt(formData.capacity),
             bedType: formData.bedType as CreateRoomTypeData["bedType"],
             bedCount: formData.bedCount ? parseInt(formData.bedCount) : 1,
@@ -173,12 +173,17 @@ export function EditRoomTypeDialog({ roomType, onClose }: EditRoomTypeDialogProp
                                 id="edit-price"
                                 type="number"
                                 placeholder="VD: 1500000"
-                                className="rounded-xl"
+                                className={`rounded-xl ${roomType && formData.basePrice && Math.abs(parseFloat(formData.basePrice) - roomType.basePrice) / roomType.basePrice > 0.5 ? 'border-red-500 bg-red-50' : ''}`}
                                 value={formData.basePrice}
                                 onChange={(e) =>
                                     setFormData({ ...formData, basePrice: e.target.value })
                                 }
                             />
+                            {roomType && formData.basePrice && Math.abs(parseFloat(formData.basePrice) - roomType.basePrice) / roomType.basePrice > 0.5 && (
+                                <p className="text-xs font-medium text-red-500 animate-pulse">
+                                    ⚠️ Cảnh báo: Giá mới thay đổi hơn 50% ({Math.round(Math.abs(parseFloat(formData.basePrice) - roomType.basePrice) / roomType.basePrice * 100)}%)
+                                </p>
+                            )}
                         </div>
                     </div>
 

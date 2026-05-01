@@ -30,7 +30,8 @@ const getBedTypeLabel = (bedType: string) => {
     }
 };
 
-const getAmenityIcon = (amenity: string) => {
+const getAmenityIcon = (amenity: any) => {
+    if (typeof amenity !== 'string') return null;
     const lowerAmenity = amenity.toLowerCase();
     if (lowerAmenity.includes("wifi")) return <Wifi className="h-4 w-4" />;
     if (lowerAmenity.includes("tv")) return <Tv className="h-4 w-4" />;
@@ -64,7 +65,7 @@ export function RoomTypeCard({ roomType }: RoomTypeCardProps) {
         <Card className="group overflow-hidden border-0 shadow-lg hover:shadow-xl transition-all duration-300 rounded-2xl bg-white dark:bg-slate-900">
             {/* Image */}
             <div className="relative h-56 overflow-hidden">
-                {primaryImage ? (
+                {primaryImage?.url ? (
                     <Image
                         src={primaryImage.url}
                         alt={roomType.name}

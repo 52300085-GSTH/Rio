@@ -21,9 +21,11 @@ export const BookingSourceEnum = z.enum([
 // Create Booking DTO
 export const CreateBookingSchema = z.object({
   userId: z.string().uuid({ message: 'ID người dùng không hợp lệ' }),
+  roomTypeId: z.string().uuid({ message: 'ID loại phòng không hợp lệ' }).optional(),
+  numberOfRooms: z.number().int().positive().default(1).optional(),
   roomIds: z
     .array(z.string().uuid({ message: 'ID phòng không hợp lệ' }))
-    .min(1, { message: 'Phải chọn ít nhất 1 phòng' }),
+    .optional(),
   checkInDate: z.coerce.date({ message: 'Ngày nhận phòng không hợp lệ' }),
   checkOutDate: z.coerce.date({ message: 'Ngày trả phòng không hợp lệ' }),
   guestName: z.string().min(2, { message: 'Tên khách phải có ít nhất 2 ký tự' }),
@@ -37,6 +39,7 @@ export const CreateBookingSchema = z.object({
   specialRequests: z.string().optional(),
   promotionCode: z.string().optional(),
   bookingSource: BookingSourceEnum.default('WEBSITE'),
+  status: z.enum(['PENDING', 'CONFIRMED', 'CHECKED_IN']).optional(),
 });
 
 export class CreateBookingDto extends createZodDto(CreateBookingSchema) {}

@@ -17,7 +17,7 @@ export class RoomHoldsController {
   // ✅ Tạo hold
   @Post()
   async create(
-    @Body('userId', ParseIntPipe) userId: number,
+    @Body('userId') userId: string,
     @Body('roomId') roomId: string,
   ) {
     if (!roomId) {

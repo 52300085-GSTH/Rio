@@ -16,6 +16,10 @@ import {
     XCircle,
     AlertCircle,
 } from "lucide-react";
+import AdminRoomMap from "@/components/features/admin-room-map";
+import { useEffect, useState } from "react";
+import { bookingsApi } from "@/services/bookings.api";
+import WalkInBookingModal from "@/components/features/admin/walk-in-booking-modal";
 
 // Mock data for stats
 const stats = [
@@ -112,7 +116,71 @@ const getStatusConfig = (status: string) => {
     }
 };
 
+const formatCurrency = (amount: number) => {
+    if (amount >= 1000000) {
+        return (amount / 1000000).toFixed(1) + "M";
+    }
+    return new Intl.NumberFormat('vi-VN').format(amount);
+};
+
 export default function AdminDashboardPage() {
+    const [dashboardStats, setDashboardStats] = useState<any>(null);
+    const [loading, setLoading] = useState(true);
+    const [isWalkInModalOpen, setIsWalkInModalOpen] = useState(false);
+
+    const fetchStats = async () => {
+        try {
+            const data = await bookingsApi.getAdminStats();
+            setDashboardStats(data);
+        } catch (error) {
+            console.error("Failed to fetch stats:", error);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        fetchStats();
+    }, []);
+
+    const dynamicStats = [
+        {
+            title: "Tổng doanh thu",
+            value: formatCurrency(Number(dashboardStats?.totalRevenue || 0)),
+            unit: "VNĐ",
+            change: "+12.5%",
+            trend: "up",
+            icon: DollarSign,
+            color: "from-emerald-500 to-teal-500",
+        },
+        {
+            title: "Đặt phòng hôm nay",
+            value: dashboardStats?.todayBookings || 0,
+            unit: "phòng",
+            change: "+8%",
+            trend: "up",
+            icon: Calendar,
+            color: "from-orange-500 to-amber-500",
+        },
+        {
+            title: "Phòng trống",
+            value: dashboardStats?.roomStats?.find((s: any) => s.status === "AVAILABLE")?._count || 0,
+            unit: "phòng",
+            change: "-3",
+            trend: "down",
+            icon: BedDouble,
+            color: "from-amber-500 to-orange-500",
+        },
+        {
+            title: "Khách đang lưu trú",
+            value: dashboardStats?.activeGuests || 0,
+            unit: "khách",
+            change: "+5%",
+            trend: "up",
+            icon: Users,
+            color: "from-purple-500 to-pink-500",
+        },
+    ];
     return (
         <div className="space-y-6">
             {/* Page Header */}
@@ -138,7 +206,7 @@ export default function AdminDashboardPage() {
 
             {/* Stats Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                {stats.map((stat, index) => (
+                {dynamicStats.map((stat, index) => (
                     <Card
                         key={index}
                         className="relative overflow-hidden border-0 shadow-lg shadow-slate-200/50 dark:shadow-slate-900/50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm rounded-2xl"
@@ -230,9 +298,10 @@ export default function AdminDashboardPage() {
                         <Button
                             variant="outline"
                             className="w-full justify-start rounded-xl h-12 hover:bg-orange-50 dark:hover:bg-orange-950/30 hover:text-orange-600 hover:border-orange-200"
+                            onClick={() => setIsWalkInModalOpen(true)}
                         >
                             <Calendar className="h-5 w-5 mr-3 text-orange-500" />
-                            Tạo đặt phòng mới
+                            Tạo đặt phòng mới (Walk-in)
                         </Button>
                         <Button
                             variant="outline"
@@ -261,29 +330,44 @@ export default function AdminDashboardPage() {
 
             {/* Room Status Overview */}
             <Card className="border-0 shadow-lg shadow-slate-200/50 dark:shadow-slate-900/50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm rounded-2xl">
-                <CardHeader>
-                    <CardTitle className="text-lg">Tình trạng phòng</CardTitle>
-                    <CardDescription>Cập nhật theo thời gian thực</CardDescription>
+                <CardHeader className="flex flex-row items-center justify-between">
+                    <div>
+                        <CardTitle className="text-lg">Sơ đồ phòng thực tế</CardTitle>
+                        <CardDescription>Trạng thái và tên khách hàng đang lưu trú</CardDescription>
+                    </div>
+                    <div className="flex gap-4 text-xs font-medium">
+                        <div className="flex items-center gap-1.5">
+                            <div className="h-2 w-2 rounded-full bg-emerald-500"></div>
+                            <span>Trống</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                            <div className="h-2 w-2 rounded-full bg-orange-500"></div>
+                            <span>Có khách</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                            <div className="h-2 w-2 rounded-full bg-amber-500"></div>
+                            <span>Dọn dẹp</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                            <div className="h-2 w-2 rounded-full bg-red-500"></div>
+                            <span>Bảo trì</span>
+                        </div>
+                    </div>
                 </CardHeader>
                 <CardContent>
-                    <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-                        {[
-                            { label: "Trống", count: 18, color: "bg-emerald-500", bgColor: "bg-emerald-50 dark:bg-emerald-950/30" },
-                            { label: "Đang sử dụng", count: 45, color: "bg-orange-500", bgColor: "bg-orange-50 dark:bg-orange-950/30" },
-                            { label: "Đang dọn", count: 5, color: "bg-amber-500", bgColor: "bg-amber-50 dark:bg-amber-950/30" },
-                            { label: "Bảo trì", count: 2, color: "bg-red-500", bgColor: "bg-red-50 dark:bg-red-950/30" },
-                            { label: "Đã đặt trước", count: 10, color: "bg-purple-500", bgColor: "bg-purple-50 dark:bg-purple-950/30" },
-                        ].map((room, index) => (
-                            <div key={index} className={`p-4 rounded-xl ${room.bgColor} text-center`}>
-                                <div className={`inline-flex items-center justify-center h-12 w-12 rounded-xl ${room.color} text-white font-bold text-lg mb-2`}>
-                                    {room.count}
-                                </div>
-                                <p className="text-sm font-medium">{room.label}</p>
-                            </div>
-                        ))}
-                    </div>
+                    <AdminRoomMap />
                 </CardContent>
             </Card>
+
+            <WalkInBookingModal 
+                isOpen={isWalkInModalOpen}
+                onClose={() => setIsWalkInModalOpen(false)}
+                onSuccess={() => {
+                    fetchStats();
+                    // Window reload to refresh AdminRoomMap if needed or use a shared state/context
+                    window.location.reload(); 
+                }}
+            />
         </div>
     );
 }

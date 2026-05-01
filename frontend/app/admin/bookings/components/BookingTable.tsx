@@ -27,10 +27,13 @@ import {
     X,
     HandPlatter,
     Receipt,
+    Printer,
 } from "lucide-react";
 import { Booking, BookingStatus } from "@/types/booking";
 import { Card, CardContent } from "@/components/ui/card";
 import Link from "next/link";
+import InvoiceTemplate from "@/components/features/admin/invoice-template";
+import { createRoot } from "react-dom/client";
 
 interface BookingTableProps {
     bookings: Booking[];
@@ -38,6 +41,8 @@ interface BookingTableProps {
     onEdit: (booking: Booking) => void;
     onCancel: (booking: Booking) => void;
     onApprove: (booking: Booking) => void;
+    onCheckIn: (booking: Booking) => void;
+    onCheckOut: (booking: Booking) => void;
     onAddService?: (booking: Booking) => void;
 }
 
@@ -49,16 +54,12 @@ const formatCurrency = (amount: number) => {
 };
 
 const formatDate = (dateString: string) => {
-    // Input YYYY-MM-DD
     const date = new Date(dateString);
-    // Return DD/MM/YYYY
     return date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
 };
 
 const formatShortDate = (dateString: string) => {
-    // Input YYYY-MM-DD
     const date = new Date(dateString);
-    // Return DD/MM
     return date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
 }
 
@@ -80,7 +81,43 @@ const getStatusConfig = (status: BookingStatus) => {
     }
 };
 
-export function BookingTable({ bookings, onView, onEdit, onCancel, onApprove, onAddService }: BookingTableProps) {
+export function BookingTable({ bookings, onView, onEdit, onCancel, onApprove, onCheckIn, onCheckOut, onAddService }: BookingTableProps) {
+    const handlePrint = (booking: any) => {
+        const printWindow = window.open('', '_blank', 'width=900,height=900');
+        if (!printWindow) return;
+
+        printWindow.document.write('<html><head><title>In hóa đơn - Rio Hotel</title>');
+        printWindow.document.write('<script src="https://cdn.tailwindcss.com"></script>');
+        printWindow.document.write('</head><body>');
+        printWindow.document.write('<div id="print-root"></div>');
+        printWindow.document.write('</body></html>');
+        printWindow.document.close();
+
+        setTimeout(() => {
+            const root = createRoot(printWindow.document.getElementById('print-root')!);
+            root.render(<InvoiceTemplate data={{
+                bookingCode: booking.bookingCode,
+                guestName: booking.guestName,
+                guestEmail: booking.guestEmail,
+                guestPhone: booking.guestPhone,
+                checkInDate: booking.checkInDate,
+                checkOutDate: booking.checkOutDate,
+                rooms: booking.rooms || [],
+                services: booking.serviceBookings || [],
+                subtotal: Number(booking.subtotal),
+                serviceCharge: Number(booking.serviceCharge),
+                taxAmount: Number(booking.taxAmount),
+                totalAmount: Number(booking.totalAmount),
+                paidAmount: Number(booking.paidAmount),
+            }} />);
+            
+            setTimeout(() => {
+                printWindow.print();
+                printWindow.close();
+            }, 500);
+        }, 1000);
+    };
+
     if (bookings.length === 0) {
         return (
             <Card className="border-0 shadow-lg rounded-2xl">
@@ -122,7 +159,11 @@ export function BookingTable({ bookings, onView, onEdit, onCancel, onApprove, on
                                     <TableCell>
                                         <div>
                                             <div className="flex items-center gap-1 text-sm font-medium">
-                                                <span>{booking.rooms?.[0]?.room?.roomNumber || "N/A"}</span>
+                                                <span>
+                                                    {booking.rooms && booking.rooms.length > 0
+                                                        ? booking.rooms.map(r => r.room?.roomNumber).filter(Boolean).join(', ')
+                                                        : "N/A"}
+                                                </span>
                                                 <span className="text-muted-foreground">({booking.numberOfNights} đêm)</span>
                                             </div>
                                             <div className="flex items-center gap-1 text-xs text-muted-foreground mt-0.5">
@@ -163,16 +204,36 @@ export function BookingTable({ bookings, onView, onEdit, onCancel, onApprove, on
                                                 </>
                                             )}
 
-                                            {/* Add Service button for CHECKED_IN bookings */}
-                                            {booking.status === 'CHECKED_IN' && onAddService && (
+                                            {booking.status === 'CONFIRMED' && (
                                                 <Button
                                                     size="sm"
-                                                    className="h-8 rounded-lg bg-purple-100 text-purple-600 hover:bg-purple-200 hover:text-purple-700 shadow-none cursor-pointer gap-1"
+                                                    className="h-8 rounded-lg bg-blue-100 text-blue-600 hover:bg-blue-200 hover:text-blue-700 shadow-none cursor-pointer gap-1"
+                                                    onClick={() => onCheckIn(booking)}
+                                                >
+                                                    <CheckCircle2 className="h-4 w-4" />
+                                                    <span>Check-in</span>
+                                                </Button>
+                                            )}
+
+                                            {booking.status === 'CHECKED_IN' && (
+                                                <Button
+                                                    size="sm"
+                                                    className="h-8 rounded-lg bg-orange-100 text-orange-600 hover:bg-orange-200 hover:text-orange-700 shadow-none cursor-pointer gap-1"
+                                                    onClick={() => onCheckOut(booking)}
+                                                >
+                                                    <Receipt className="h-4 w-4" />
+                                                    <span>Check-out</span>
+                                                </Button>
+                                            )}
+
+                                            {booking.status === 'CHECKED_IN' && onAddService && (
+                                                <Button
+                                                    size="icon"
+                                                    className="h-8 w-8 rounded-full bg-purple-100 text-purple-600 hover:bg-purple-200 hover:text-purple-700 shadow-none cursor-pointer"
                                                     onClick={() => onAddService(booking)}
                                                     title="Thêm dịch vụ"
                                                 >
                                                     <HandPlatter className="h-4 w-4" />
-                                                    <span className="hidden xl:inline">Thêm dịch vụ</span>
                                                 </Button>
                                             )}
 
@@ -190,6 +251,10 @@ export function BookingTable({ bookings, onView, onEdit, onCancel, onApprove, on
                                                     <DropdownMenuItem className="cursor-pointer" onClick={() => onEdit(booking)}>
                                                         <Edit className="h-4 w-4 mr-2" />
                                                         Chỉnh sửa
+                                                    </DropdownMenuItem>
+                                                    <DropdownMenuItem className="cursor-pointer" onClick={() => handlePrint(booking)}>
+                                                        <Printer className="h-4 w-4 mr-2" />
+                                                        In hóa đơn
                                                     </DropdownMenuItem>
                                                     {booking.status === 'CHECKED_IN' && onAddService && (
                                                         <DropdownMenuItem className="cursor-pointer" onClick={() => onAddService(booking)}>

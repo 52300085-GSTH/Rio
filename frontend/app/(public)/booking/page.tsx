@@ -33,6 +33,9 @@ import { bookingsApi } from "@/services/bookings.api";
 import { stripeApi } from "@/services/stripe.api";
 import { useAuthStore } from "@/stores/auth.store";
 
+import { paymentsApi } from "@/services/payments.api";
+import { PaymentQRModal } from "@/components/features/payment-qr-modal";
+
 const STEPS = ["Xác nhận", "Thông tin", "Thanh toán"];
 
 const formatCurrency = (amount: number) => {
@@ -59,6 +62,10 @@ function BookingContent() {
 
     const [currentStep, setCurrentStep] = useState(0);
     const [isSubmitting, setIsSubmitting] = useState(false);
+
+    // QR Modal State
+    const [isQRModalOpen, setIsQRModalOpen] = useState(false);
+    const [currentBooking, setCurrentBooking] = useState<any>(null);
 
     // Guest details form state
     const [guestDetails, setGuestDetails] = useState({
@@ -148,6 +155,7 @@ function BookingContent() {
             if (!availability.available || availability.availableRooms.length === 0) {
                 toast.error("Phòng không khả dụng", {
                     description: "Không còn phòng trống trong khoảng thời gian này. Vui lòng chọn ngày khác.",
+                    style: { backgroundColor: '#7c3aed', color: '#fff' }
                 });
                 setIsSubmitting(false);
                 return;
@@ -159,6 +167,8 @@ function BookingContent() {
             // Step 2: Create booking with PENDING status
             const bookingData = {
                 userId: user.id,
+                roomTypeId: roomType.id,
+                numberOfRooms: 1,
                 roomIds: [selectedRoomId],
                 checkInDate: checkInDate.toISOString(),
                 checkOutDate: checkOutDate.toISOString(),
@@ -170,22 +180,62 @@ function BookingContent() {
             };
 
             const booking = await bookingsApi.createBooking(bookingData);
+            setCurrentBooking(booking);
 
-            // Step 3: Create Stripe checkout session
-            const stripeSession = await stripeApi.createCheckoutSession(booking.id);
-
-            // Step 4: Redirect to Stripe
-            if (stripeSession.url) {
-                window.location.href = stripeSession.url;
-            } else {
-                throw new Error("No checkout URL returned");
-            }
+            // Step 3: Instead of Stripe, show QR Code Modal for demo
+            setIsQRModalOpen(true);
+            setIsSubmitting(false);
         } catch (error: any) {
             console.error("Booking error:", error);
-            toast.error("Có lỗi xảy ra", {
-                description: error.response?.data?.message || "Vui lòng thử lại sau.",
-            });
+            if (error.response?.status === 409) {
+                toast.error("Phòng đã bị giữ", {
+                    description: "Một người khác vừa nhanh tay hơn bạn đã chọn phòng này. Vui lòng chọn lại hoặc thử lại sau ít phút.",
+                    style: { backgroundColor: '#7c3aed', color: '#fff' }
+                });
+            } else {
+                toast.error("Có lỗi xảy ra", {
+                    description: error.response?.data?.message || "Vui lòng thử lại sau.",
+                    style: { backgroundColor: '#7c3aed', color: '#fff' }
+                });
+            }
             setIsSubmitting(false);
+        }
+    };
+
+    const handleQRConfirm = async () => {
+        if (!currentBooking) return;
+
+        try {
+            // Call mock confirm API
+            await paymentsApi.mockConfirm(currentBooking.id);
+
+            // Redirect to success page
+            router.push(`/booking/success?bookingId=${currentBooking.id}`);
+        } catch (error) {
+            console.error("Payment confirmation error:", error);
+            throw error;
+        }
+    };
+
+    const handleQRCancel = async () => {
+        if (!currentBooking) return;
+
+        try {
+            await bookingsApi.cancelBooking(
+                currentBooking.id,
+                "Người dùng hủy thanh toán QR"
+            );
+            
+            toast.info("Đã hủy giữ phòng", {
+                description: "Phòng đã được nhả ra, người khác hiện có thể đặt.",
+                style: { backgroundColor: '#7c3aed', color: '#fff' }
+            });
+
+            setCurrentBooking(null);
+            setIsQRModalOpen(false);
+        } catch (error) {
+            console.error("Cancel booking error:", error);
+            throw error;
         }
     };
 
@@ -244,21 +294,21 @@ function BookingContent() {
 
                 {/* Progress */}
                 <div className="mb-8 animate-in fade-in slide-in-from-bottom-4 duration-500 delay-100">
-                    <Progress value={progress} className="h-2 mb-4" />
+                    <Progress value={progress} indicatorClassName="bg-violet-600" className="h-2 mb-4 bg-violet-100 dark:bg-violet-950" />
                     <div className="flex justify-between">
                         {STEPS.map((step, index) => (
                             <div
                                 key={step}
                                 className={`flex items-center gap-2 ${index <= currentStep
-                                    ? "text-orange-600 dark:text-orange-400"
+                                    ? "text-violet-600 dark:text-violet-400"
                                     : "text-slate-400"
                                     }`}
                             >
                                 <div
                                     className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium transition-all ${index < currentStep
-                                        ? "bg-orange-600 text-white"
+                                        ? "bg-violet-600 text-white"
                                         : index === currentStep
-                                            ? "bg-orange-100 text-orange-600 dark:bg-orange-900/30"
+                                            ? "bg-violet-100 text-violet-600 dark:bg-violet-900/30"
                                             : "bg-slate-200 dark:bg-slate-700"
                                         }`}
                                 >
@@ -280,7 +330,7 @@ function BookingContent() {
                                 {currentStep === 0 && (
                                     <div className="space-y-6 animate-in fade-in duration-300">
                                         <h2 className="text-xl font-semibold flex items-center gap-2">
-                                            <Building className="h-5 w-5 text-orange-500" />
+                                            <Building className="h-5 w-5 text-violet-500" />
                                             Xác nhận thông tin đặt phòng
                                         </h2>
 
@@ -296,13 +346,13 @@ function BookingContent() {
                                                     />
                                                 </div>
                                             ) : (
-                                                <div className="w-32 h-24 bg-orange-100 rounded-lg flex items-center justify-center flex-shrink-0">
-                                                    <Building className="h-8 w-8 text-orange-300" />
+                                                <div className="w-32 h-24 bg-violet-100 rounded-lg flex items-center justify-center flex-shrink-0">
+                                                    <Building className="h-8 w-8 text-violet-300" />
                                                 </div>
                                             )}
                                             <div className="flex-1">
                                                 <h3 className="font-semibold text-lg">{roomType.name}</h3>
-                                                <p className="text-2xl font-bold text-orange-600">
+                                                <p className="text-2xl font-bold text-violet-600">
                                                     {formatCurrency(roomType.basePrice)}
                                                     <span className="text-sm font-normal text-slate-500">/đêm</span>
                                                 </p>
@@ -353,7 +403,7 @@ function BookingContent() {
                                 {currentStep === 1 && (
                                     <div className="space-y-6 animate-in fade-in duration-300">
                                         <h2 className="text-xl font-semibold flex items-center gap-2">
-                                            <User className="h-5 w-5 text-orange-500" />
+                                            <User className="h-5 w-5 text-violet-500" />
                                             Thông tin khách hàng
                                         </h2>
                                         <div className="grid gap-4 sm:grid-cols-2">
@@ -403,7 +453,7 @@ function BookingContent() {
                                 {currentStep === 2 && (
                                     <div className="space-y-6 animate-in fade-in duration-300">
                                         <h2 className="text-xl font-semibold flex items-center gap-2">
-                                            <CreditCard className="h-5 w-5 text-orange-500" />
+                                            <CreditCard className="h-5 w-5 text-violet-500" />
                                             Xác nhận & Thanh toán
                                         </h2>
 
@@ -430,7 +480,7 @@ function BookingContent() {
                                             <Separator />
                                             <div className="flex justify-between text-lg font-bold">
                                                 <span>Tổng cộng:</span>
-                                                <span className="text-orange-600">{formatCurrency(totalPrice)}</span>
+                                                <span className="text-violet-600">{formatCurrency(totalPrice)}</span>
                                             </div>
                                         </div>
 
@@ -469,7 +519,7 @@ function BookingContent() {
                                         <Button
                                             onClick={handleNext}
                                             disabled={!canProceed()}
-                                            className="bg-orange-600 hover:bg-orange-700 cursor-pointer"
+                                            className="bg-violet-600 hover:bg-violet-700 cursor-pointer"
                                         >
                                             Tiếp tục
                                             <ChevronRight className="h-4 w-4 ml-2" />
@@ -478,7 +528,7 @@ function BookingContent() {
                                         <Button
                                             onClick={handleConfirmAndPay}
                                             disabled={isSubmitting}
-                                            className="bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 cursor-pointer"
+                                            className="bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 cursor-pointer"
                                         >
                                             {isSubmitting ? (
                                                 <>
@@ -530,7 +580,7 @@ function BookingContent() {
                                     <Separator />
                                     <div className="flex justify-between text-lg font-bold">
                                         <span>Tổng cộng</span>
-                                        <span className="text-orange-600">{formatCurrency(totalPrice)}</span>
+                                        <span className="text-violet-600">{formatCurrency(totalPrice)}</span>
                                     </div>
                                 </div>
                             </CardContent>
@@ -538,6 +588,19 @@ function BookingContent() {
                     </div>
                 </div>
             </div>
+            {/* QR Payment Modal */}
+            {currentBooking && (
+                <PaymentQRModal
+                    isOpen={isQRModalOpen}
+                    onClose={handleQRCancel}
+                    bookingId={currentBooking.id}
+                    bookingCode={currentBooking.bookingCode}
+                    amount={totalPrice}
+                    guestName={guestDetails.fullName}
+                    onConfirm={handleQRConfirm}
+                    onCancel={handleQRCancel}
+                />
+            )}
         </div>
     );
 }

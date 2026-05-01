@@ -43,11 +43,20 @@ export class EmailService {
 
     try {
       // Load and compile template
-      const templatePath = path.join(
+      let templatePath = path.join(
         __dirname,
         'templates',
         `${options.template}.hbs`,
       );
+      if (!fs.existsSync(templatePath)) {
+        templatePath = path.join(
+          process.cwd(),
+          'src',
+          'notifications',
+          'templates',
+          `${options.template}.hbs`,
+        );
+      }
       const templateSource = fs.readFileSync(templatePath, 'utf-8');
       const template = handlebars.compile(templateSource);
       const html = template(options.context);
