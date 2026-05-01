@@ -27,8 +27,8 @@ async function runTest() {
         const payload = {
             userId: user.id,
             roomIds: [availableRoom.id],
-            checkInDate: "2027-12-1",
-            checkOutDate: "2027-12-2",
+            checkInDate: "2027-12-3",
+            checkOutDate: "2027-12-4",
             guestName: "Test Race Admin",
             guestEmail: "52300085@student.tdtu.edu.vn",
             guestPhone: "0123456789",

@@ -61,6 +61,11 @@ const navItems = [
         icon: Users,
     },
     {
+        title: "Báo cáo doanh thu",
+        href: "/admin/analytics",
+        icon: LayoutDashboard,
+    },
+    {
         title: "Cài đặt",
         href: "/admin/settings",
         icon: Settings,

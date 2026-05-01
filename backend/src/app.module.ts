@@ -13,6 +13,7 @@ import { StripeModule } from './stripe/stripe.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ServicesModule } from './services/services.module';
 import { ServiceBookingsModule } from './service-bookings/service-bookings.module';
+import { AnalyticsModule } from './analytics/analytics.module';
 import { BullModule } from '@nestjs/bull';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { LoggerModule } from 'nestjs-pino';
@@ -81,6 +82,7 @@ import { MongooseModule } from '@nestjs/mongoose';
     PasskeyModule,
     PrismaModule,
     UploadModule,
+    AnalyticsModule,
 
     // 5. Logger
     LoggerModule.forRoot({

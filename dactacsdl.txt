@@ -1,0 +1,96 @@
+ĐẶC TẢ CƠ SỞ DỮ LIỆU - HỆ THỐNG RIO HOTEL
+================================================================================
+
+1. BẢNG NGƯỜI DÙNG (User / Account) - Tương ứng UC: 1, 2, 12
+--------------------------------------------------------------------------------
+Tên dữ liệu             Loại dữ liệu            Mô tả
+id (PK)                 uuid                    Mã định danh duy nhất (Primary Key)
+email                   varchar(255)            Địa chỉ email (Dùng để đăng nhập)
+password                varchar(255)            Mật khẩu đã mã hóa
+full_name               varchar(255)            Họ và tên người dùng
+phone                   varchar(20)             Số điện thoại liên lạc
+avatar_url              text                    Đường dẫn ảnh đại diện
+status                  enum                    Trạng thái (ACTIVE, INACTIVE, BANNED)
+role_id (FK)            uuid                    Mã phân quyền (Liên kết bảng Role)
+created_at              datetime                Thời điểm tạo tài khoản
+
+2. BẢNG PHÂN QUYỀN (Role) - Tương ứng UC: 12
+--------------------------------------------------------------------------------
+Tên dữ liệu             Loại dữ liệu            Mô tả
+id (PK)                 uuid                    Mã định danh quyền
+name                    varchar(50)             Tên quyền (ADMIN, RECEPTIONIST, USER)
+description             text                    Mô tả chi tiết quyền hạn
+
+3. BẢNG LOẠI PHÒNG (Room Type) - Tương ứng UC: 3, 4, 10, 11
+--------------------------------------------------------------------------------
+Tên dữ liệu             Loại dữ liệu            Mô tả
+id (PK)                 uuid                    Mã loại phòng
+name                    varchar(255)            Tên loại phòng (Deluxe, Suite, Standard)
+base_price              decimal(10,2)           Giá cơ bản mỗi đêm
+capacity                int                     Sức chứa (số người tối đa)
+bed_type                enum                    Loại giường (SINGLE, DOUBLE, KING...)
+bed_count               int                     Số lượng giường
+amenities               json                    Danh sách tiện nghi (Wifi, AC, TV...)
+is_active               boolean                 Trạng thái kinh doanh của loại phòng
+
+4. BẢNG PHÒNG VẬT LÝ (Room) - Tương ứng UC: 6, 7, 10
+--------------------------------------------------------------------------------
+Tên dữ liệu             Loại dữ liệu            Mô tả
+id (PK)                 uuid                    Mã phòng
+room_number             varchar(10)             Số phòng (Ví dụ: 101, 302)
+floor                   int                     Tầng
+status                  enum                    Trạng thái (AVAILABLE, OCCUPIED, CLEANING...)
+type_id (FK)            uuid                    Mã loại phòng (Liên kết bảng RoomType)
+
+5. BẢNG ĐẶT PHÒNG (Booking) - Tương ứng UC: 4, 5, 7, 9
+--------------------------------------------------------------------------------
+Tên dữ liệu             Loại dữ liệu            Mô tả
+id (PK)                 uuid                    Mã đơn đặt phòng
+booking_code            varchar(50)             Mã code hiển thị (Ví dụ: BK-123456)
+user_id (FK)            uuid                    Mã khách hàng thực hiện đặt
+guest_name              varchar(255)            Tên khách lưu trú (dùng cho Walk-in)
+check_in_date           date                    Ngày nhận phòng dự kiến
+check_out_date          date                    Ngày trả phòng dự kiến
+total_amount            decimal(10,2)           Tổng tiền của đơn hàng
+status                  enum                    Trạng thái đơn (PENDING, CONFIRMED,...)
+created_at              datetime                Ngày tạo đơn hàng
+
+6. BẢNG CHI TIẾT PHÒNG ĐẶT (BookingRoom) - Tương ứng UC: 7
+--------------------------------------------------------------------------------
+Tên dữ liệu             Loại dữ liệu            Mô tả
+id (PK)                 uuid                    Mã định danh chi tiết
+booking_id (FK)         uuid                    Mã đơn đặt (Liên kết bảng Booking)
+room_id (FK)            uuid                    Mã phòng được đặt (Liên kết bảng Room)
+price_per_night         decimal(10,2)           Giá phòng tại thời điểm đặt
+
+7. BẢNG THANH TOÁN (Payment) - Tương ứng UC: 9
+--------------------------------------------------------------------------------
+Tên dữ liệu             Loại dữ liệu            Mô tả
+id (PK)                 uuid                    Mã giao dịch
+booking_id (FK)         uuid                    Mã đơn đặt tương ứng
+amount                  decimal(10,2)           Số tiền thanh toán
+method                  enum                    Phương thức (CASH, MOMO, VNPAY...)
+status                  enum                    Trạng thái thanh toán (COMPLETED, FAILED)
+transaction_id          varchar(100)            Mã tham chiếu giao dịch từ cổng thanh toán
+
+8. BẢNG DỊCH VỤ (Service) - Tương ứng UC: 8
+--------------------------------------------------------------------------------
+Tên dữ liệu             Loại dữ liệu            Mô tả
+id (PK)                 uuid                    Mã dịch vụ
+name                    varchar(255)            Tên dịch vụ (Spa, Giặt là, Nước uống...)
+base_price              decimal(10,2)           Đơn giá dịch vụ
+category                enum                    Danh mục dịch vụ (FOOD, LAUNDRY...)
+
+9. BẢNG CHI TIẾT ĐẶT DỊCH VỤ (ServiceBooking) - Tương ứng UC: 8
+--------------------------------------------------------------------------------
+Tên dữ liệu             Loại dữ liệu            Mô tả
+id (PK)                 uuid                    Mã đơn dịch vụ
+booking_id (FK)         uuid                    Mã đơn phòng sử dụng dịch vụ
+service_id (FK)         uuid                    Mã dịch vụ sử dụng
+quantity                int                     Số lượng
+total_price             decimal(10,2)           Thành tiền dịch vụ
+status                  enum                    Trạng thái (PENDING, COMPLETED)
+
+================================================================================
+KẾT THÚC ĐẶC TẢ CSDL
+================================================================================

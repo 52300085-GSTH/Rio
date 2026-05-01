@@ -1,6 +1,8 @@
 {
+  "devDependencies": {
+    "baseline-browser-mapping": "^2.10.24"
+  },
   "dependencies": {
-    "@prisma/client": "^7.8.0",
     "axios": "^1.15.2"
   }
 }

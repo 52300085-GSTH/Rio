@@ -225,6 +225,10 @@ export class BookingsService {
     status: providedStatus,
   } = createBookingDto;
 
+  const actualNumberOfRooms = (providedRoomIds && providedRoomIds.length > 0) 
+    ? providedRoomIds.length 
+    : numberOfRooms;
+
   // ========================
   // 1. VALIDATE DATE
   // ========================
@@ -297,9 +301,9 @@ export class BookingsService {
     }
 
     // Chỉ lấy số lượng cần thiết + một vài phòng dự phòng để Lock
-    const roomsToLock = availableCandidateIds.slice(0, numberOfRooms + 2);
+    const roomsToLock = availableCandidateIds.slice(0, actualNumberOfRooms + 2);
 
-    if (roomsToLock.length < numberOfRooms) {
+    if (roomsToLock.length < actualNumberOfRooms) {
       throw new ConflictException('Hiện không còn đủ phòng trống cho khoảng thời gian này');
     }
 
@@ -331,8 +335,8 @@ export class BookingsService {
       if (!conflict) finalAvailableRoomIds.push(rid);
     }
 
-    const selectedRoomIds = finalAvailableRoomIds.slice(0, numberOfRooms);
-    if (selectedRoomIds.length < numberOfRooms) {
+    const selectedRoomIds = finalAvailableRoomIds.slice(0, actualNumberOfRooms);
+    if (selectedRoomIds.length < actualNumberOfRooms) {
       throw new ConflictException('Phòng đã bị người khác đặt ngay trước đó, vui lòng thử lại');
     }
 
@@ -417,7 +421,7 @@ export class BookingsService {
     });
 
     // ========================
-    // 10. CREATE BOOKING ROOMS
+    // 10. CREATE BOOKING ROOMS & UPDATE ROOM STATUS
     // ========================
     for (const rp of pricing.roomPrices) {
       await tx.bookingRoom.create({
@@ -428,6 +432,22 @@ export class BookingsService {
           numberOfNights: rp.nights,
           totalPrice: rp.total,
         },
+      });
+
+      // Nếu là Check-in trực tiếp, đổi trạng thái phòng sang OCCUPIED
+      if (providedStatus === 'CHECKED_IN') {
+        await tx.room.update({
+          where: { id: rp.roomId },
+          data: { status: 'OCCUPIED' }
+        });
+      }
+    }
+
+    // Nếu Check-in trực tiếp, ghi nhận thời gian Check-in
+    if (providedStatus === 'CHECKED_IN') {
+      await tx.booking.update({
+        where: { id: booking.id },
+        data: { checkInTime: new Date() }
       });
     }
 
@@ -773,7 +793,27 @@ export class BookingsService {
     if (status === 'CHECKED_OUT') {
       updateData.checkOutTime = new Date();
 
-      // Update rooms to CLEANING
+      // 1. Tính tổng tiền dịch vụ phát sinh (isChargedToRoom = true)
+      const serviceBookings = await tx.serviceBooking.findMany({
+        where: { 
+          bookingId: id,
+          isChargedToRoom: true,
+          status: 'COMPLETED'
+        }
+      });
+
+      const totalServiceCharge = serviceBookings.reduce((sum, sb) => {
+        return sum + Number(sb.totalPrice);
+      }, 0);
+
+      // 2. Cập nhật tiền dịch vụ và tính lại tổng tiền
+      updateData.serviceCharge = totalServiceCharge;
+      updateData.totalAmount = Number(booking.subtotal) + 
+                               Number(booking.taxAmount) + 
+                               totalServiceCharge - 
+                               Number(booking.discountAmount);
+
+      // 3. Giải phóng phòng -> CLEANING
       await tx.room.updateMany({
         where: { id: { in: roomIds } },
         data: { status: 'CLEANING' },
