@@ -48,29 +48,22 @@ export default function CheckoutPage({ params }: CheckoutPageProps) {
     const router = useRouter();
     const { id } = use(params);
 
-    // Fetch booking details
-    const { data: booking, isLoading: loadingBooking } = useQuery({
-        queryKey: ["booking", id],
-        queryFn: () => bookingsApi.getBooking(id),
+    // Fetch booking details with live breakdown
+    const { data: checkoutData, isLoading } = useQuery({
+        queryKey: ["booking-checkout", id],
+        queryFn: () => bookingsApi.getBookingForCheckout(id),
     });
 
-    // Fetch service bookings for this room booking
-    const { data: serviceBookings, isLoading: loadingServices } = useQuery({
-        queryKey: ["service-bookings", id],
-        queryFn: () => serviceBookingsApi.getServiceBookingsByBookingId(id),
-        enabled: !!id,
-    });
+    const booking = checkoutData;
+    const serviceBookings = checkoutData?.serviceBookings || [];
 
-    const isLoading = loadingBooking || loadingServices;
-
-    // Calculate totals
-    const roomTotal = Number(booking?.subtotal) || 0;
-    const serviceTotal = (serviceBookings || []).reduce(
-        (sum, sb) => sum + Number(sb.totalPrice),
-        0
-    );
-    const taxAmount = Number(booking?.taxAmount) || 0;
-    const grandTotal = roomTotal + serviceTotal + taxAmount;
+    // Calculate totals from breakdown
+    const breakdown = checkoutData?.breakdown;
+    const roomTotal = Number(breakdown?.roomCharges) || 0;
+    const totalServiceCharge = Number(breakdown?.totalServiceCharge) || 0;
+    const taxAmount = Number(breakdown?.taxAmount) || 0;
+    const discountAmount = Number(breakdown?.discountAmount) || 0;
+    const grandTotal = Number(breakdown?.totalAmount) || 0;
 
     // Print invoice
     const handlePrint = () => {
@@ -262,13 +255,19 @@ export default function CheckoutPage({ params }: CheckoutPageProps) {
                                     <span>{formatCurrency(roomTotal)}</span>
                                 </div>
                                 <div className="flex justify-between">
-                                    <span className="text-muted-foreground">Tiền dịch vụ:</span>
-                                    <span>{formatCurrency(serviceTotal)}</span>
+                                    <span className="text-muted-foreground">Phí dịch vụ:</span>
+                                    <span>{formatCurrency(totalServiceCharge)}</span>
                                 </div>
                                 <div className="flex justify-between">
                                     <span className="text-muted-foreground">Thuế VAT (10%):</span>
                                     <span>{formatCurrency(taxAmount)}</span>
                                 </div>
+                                {discountAmount > 0 && (
+                                    <div className="flex justify-between text-green-600 font-medium">
+                                        <span>Giảm giá:</span>
+                                        <span>-{formatCurrency(discountAmount)}</span>
+                                    </div>
+                                )}
                             </div>
 
                             <Separator />

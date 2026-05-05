@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { roomsApi, CreateRoomTypeData } from "@/services/rooms.api";
@@ -33,12 +34,14 @@ import {
     Users,
     Loader2,
     ImageIcon,
+    Calendar as CalendarIcon,
 } from "lucide-react";
 import { AddRoomTypeDialog } from "../rooms/components/AddRoomTypeDialog";
 import { EditRoomTypeDialog } from "./components/EditRoomTypeDialog";
 import Image from "next/image";
 
 export default function RoomTypesPage() {
+    const router = useRouter();
     const queryClient = useQueryClient();
     const [searchQuery, setSearchQuery] = useState("");
     const [deletingRoomType, setDeletingRoomType] = useState<RoomType | null>(null);
@@ -178,6 +181,13 @@ export default function RoomTypesPage() {
                                                 >
                                                     <Edit className="h-4 w-4 mr-2" />
                                                     Chỉnh sửa
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem
+                                                    className="cursor-pointer text-orange-600"
+                                                    onClick={() => router.push(`/admin/room-types/${roomType.id}/pricing`)}
+                                                >
+                                                    <CalendarIcon className="h-4 w-4 mr-2" />
+                                                    Quản lý giá
                                                 </DropdownMenuItem>
                                                 <DropdownMenuItem
                                                     className="cursor-pointer text-red-600"

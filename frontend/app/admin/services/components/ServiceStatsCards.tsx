@@ -11,25 +11,25 @@ interface ServiceStatsCardsProps {
 export function ServiceStatsCards({ services, total }: ServiceStatsCardsProps) {
     const stats = [
         {
-            label: "Tong dich vu",
+            label: "Tổng dịch vụ",
             value: total,
             color: "text-orange-600",
             bg: "bg-orange-50 dark:bg-orange-950/30",
         },
         {
-            label: "Dang hoat dong",
+            label: "Đang hoạt động",
             value: services.filter((s) => s.isActive).length,
             color: "text-green-600",
             bg: "bg-green-50 dark:bg-green-950/30",
         },
         {
-            label: "Tam dung",
+            label: "Tạm dừng",
             value: services.filter((s) => !s.isActive).length,
             color: "text-amber-600",
             bg: "bg-amber-50 dark:bg-amber-950/30",
         },
         {
-            label: "Can dat truoc",
+            label: "Cần Đặt Trước",
             value: services.filter((s) => s.requiresBooking).length,
             color: "text-purple-600",
             bg: "bg-purple-50 dark:bg-purple-950/30",

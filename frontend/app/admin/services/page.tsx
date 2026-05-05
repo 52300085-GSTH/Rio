@@ -59,13 +59,13 @@ export default function AdminServicesPage() {
     const createMutation = useMutation({
         mutationFn: servicesApi.createService,
         onSuccess: () => {
-            toast.success("Tao dich vu thanh cong");
+            toast.success("Thêm dịch vụ thành công");
             queryClient.invalidateQueries({ queryKey: ["admin-services"] });
             setIsCreateDialogOpen(false);
             form.reset();
         },
         onError: (error: any) => {
-            toast.error("Khong the tao dich vu", {
+            toast.error("Không thể thêm dịch vụ", {
                 description: error.response?.data?.message,
             });
         },
@@ -152,10 +152,10 @@ export default function AdminServicesPage() {
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
                     <h1 className="text-3xl font-bold bg-gradient-to-r from-slate-900 to-slate-600 dark:from-white dark:to-slate-400 bg-clip-text text-transparent">
-                        Quan ly dich vu
+                        Quản lý dịch vụ
                     </h1>
                     <p className="text-muted-foreground mt-1">
-                        Quan ly danh muc dich vu cua khach san
+                        Quản lý danh mục dịch vụ của khách sạn
                     </p>
                 </div>
 

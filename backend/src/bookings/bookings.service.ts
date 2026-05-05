@@ -580,6 +580,11 @@ export class BookingsService {
             },
           },
         },
+        serviceBookings: {
+          include: {
+            service: true,
+          },
+        },
       },
       orderBy: { createdAt: 'desc' },
       skip: (pageNum - 1) * limitNum,
@@ -627,6 +632,11 @@ export class BookingsService {
       },
       payments: true,
       review: true,
+      serviceBookings: {
+        include: {
+          service: true,
+        },
+      },
     },
   });
 
@@ -793,25 +803,43 @@ export class BookingsService {
     if (status === 'CHECKED_OUT') {
       updateData.checkOutTime = new Date();
 
-      // 1. Tính tổng tiền dịch vụ phát sinh (isChargedToRoom = true)
+      // 1. Tính tổng tiền dịch vụ phát sinh (tất cả dịch vụ không bị hủy)
       const serviceBookings = await tx.serviceBooking.findMany({
         where: { 
           bookingId: id,
           isChargedToRoom: true,
-          status: 'COMPLETED'
+          status: { not: 'CANCELLED' }
         }
       });
 
-      const totalServiceCharge = serviceBookings.reduce((sum, sb) => {
+      const totalExtraServiceCharge = serviceBookings.reduce((sum, sb) => {
         return sum + Number(sb.totalPrice);
       }, 0);
 
-      // 2. Cập nhật tiền dịch vụ và tính lại tổng tiền
-      updateData.serviceCharge = totalServiceCharge;
+      // 2. Tính lại phí dịch vụ mặc định (5% trên tiền phòng - Room Service Charge)
+      const roomServiceCharge = Number(booking.subtotal) * 0.05;
+
+      // 3. Cập nhật tiền dịch vụ (tổng cả 2 loại) và tính lại tổng tiền
+      const finalServiceCharge = roomServiceCharge + totalExtraServiceCharge;
+      
+      updateData.serviceCharge = finalServiceCharge;
       updateData.totalAmount = Number(booking.subtotal) + 
                                Number(booking.taxAmount) + 
-                               totalServiceCharge - 
+                               finalServiceCharge - 
                                Number(booking.discountAmount);
+
+      // 4. Đánh dấu tất cả dịch vụ là COMPLETED nếu chưa xong
+      await tx.serviceBooking.updateMany({
+        where: {
+          bookingId: id,
+          status: { in: ['PENDING', 'CONFIRMED', 'IN_PROGRESS'] }
+        },
+        data: { 
+          status: 'COMPLETED',
+          completedAt: new Date(),
+          chargedAt: new Date()
+        }
+      });
 
       // 3. Giải phóng phòng -> CLEANING
       await tx.room.updateMany({
@@ -957,41 +985,69 @@ export class BookingsService {
 }
 
   /**
-   * Get booking with service charges for checkout
+   * Get booking with service charges for checkout (Live breakdown)
    */
   async getBookingForCheckout(id: string) {
-  const booking = await this.findOne(id);
+    const booking = await this.findOne(id);
 
-  // Get all service bookings
-  const serviceBookings = await this.prisma.serviceBooking.findMany({
-    where: {
-      bookingId: id,
-      status: { notIn: ['CANCELLED'] },
-    },
-    include: {
-      service: {
-        select: {
-          name: true,
-          category: true,
+    // Get all service bookings that are charged to room and not cancelled
+    const serviceBookings = await this.prisma.serviceBooking.findMany({
+      where: {
+        bookingId: id,
+        status: { not: 'CANCELLED' },
+        isChargedToRoom: true,
+      },
+      include: {
+        service: {
+          select: {
+            id: true,
+            name: true,
+            category: true,
+            pricingType: true,
+            basePrice: true,
+          },
         },
       },
-    },
-  });
+    });
 
-  return {
-    ...booking,
-    serviceBookings,
-    breakdown: {
-      roomCharges: booking.subtotal,
-      serviceCharges: booking.serviceCharge,
-      taxAmount: booking.taxAmount,
-      discountAmount: booking.discountAmount,
-      totalAmount: booking.totalAmount,
-      paidAmount: booking.paidAmount,
-      balanceDue: Number(booking.totalAmount) - Number(booking.paidAmount),
-    },
-  };
-}
+    // Calculate extra services total
+    const extraServicesTotal = serviceBookings.reduce((sum, sb) => {
+      return sum + Number(sb.totalPrice);
+    }, 0);
+
+    // Base room service charge (usually 5%)
+    const roomServiceCharge = Number(booking.subtotal) * 0.05;
+
+    // If already checked out, the server has already merged them into serviceCharge
+    // If not, we calculate the "potential" total service charge
+    const isCheckedOut = booking.status === 'CHECKED_OUT';
+    const currentServiceCharge = isCheckedOut
+      ? Number(booking.serviceCharge)
+      : roomServiceCharge + extraServicesTotal;
+
+    const currentTotalAmount = isCheckedOut
+      ? Number(booking.totalAmount)
+      : Number(booking.subtotal) +
+        Number(booking.taxAmount) +
+        currentServiceCharge -
+        Number(booking.discountAmount);
+
+    return {
+      ...booking,
+      serviceBookings,
+      breakdown: {
+        roomCharges: Number(booking.subtotal),
+        baseServiceCharge: roomServiceCharge,
+        extraServiceCharges: extraServicesTotal,
+        totalServiceCharge: currentServiceCharge,
+        taxAmount: Number(booking.taxAmount),
+        discountAmount: Number(booking.discountAmount),
+        totalAmount: currentTotalAmount,
+        paidAmount: Number(booking.paidAmount),
+        balanceDue: currentTotalAmount - Number(booking.paidAmount),
+      },
+    };
+  }
 
   /**
    * Remove/delete booking (hard delete - admin only)

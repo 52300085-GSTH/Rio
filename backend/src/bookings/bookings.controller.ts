@@ -131,13 +131,19 @@ export class BookingsController {
     return this.bookingsService.cancel(id, user.id, dto);
   }
 
-  /**
-   * Get room map for Admin (Real-time occupancy)
-   */
   @Get('admin/room-map')
   @Roles('ADMIN', 'RECEPTIONIST', 'MANAGER')
   getRoomMap() {
     return this.bookingsService.getRoomMap();
+  }
+
+  /**
+   * Get booking for checkout (Live breakdown)
+   */
+  @Get(':id/checkout')
+  @Roles('ADMIN', 'RECEPTIONIST', 'MANAGER')
+  getBookingForCheckout(@Param('id') id: string) {
+    return this.bookingsService.getBookingForCheckout(id);
   }
 
   /**

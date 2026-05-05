@@ -1,6 +1,6 @@
 {
   "devDependencies": {
-    "baseline-browser-mapping": "^2.10.24"
+    "baseline-browser-mapping": "^2.10.27"
   },
   "dependencies": {
     "axios": "^1.15.2"

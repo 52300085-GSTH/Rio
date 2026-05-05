@@ -19,7 +19,12 @@ import {
 import AdminRoomMap from "@/components/features/admin-room-map";
 import { useEffect, useState } from "react";
 import { bookingsApi } from "@/services/bookings.api";
+import { analyticsApi } from "@/services/analytics.api";
+import { exportToCSV } from "@/lib/csv-export";
+import { Download, FileText, Printer } from "lucide-react";
 import WalkInBookingModal from "@/components/features/admin/walk-in-booking-modal";
+import ReportTemplate from "@/components/features/admin/report-template";
+import { createRoot } from "react-dom/client";
 
 // Mock data for stats
 const stats = [
@@ -142,6 +147,37 @@ export default function AdminDashboardPage() {
     useEffect(() => {
         fetchStats();
     }, []);
+    const handleExportReport = async () => {
+        try {
+            const data = await analyticsApi.getRevenueStats();
+            
+            const printWindow = window.open('', '_blank', 'width=1000,height=900');
+            if (!printWindow) return;
+
+            printWindow.document.write('<html><head><title>Báo cáo doanh thu - Stayzy Hotel</title>');
+            printWindow.document.write('<script src="https://cdn.tailwindcss.com"></script>');
+            printWindow.document.write('<style>@media print { .no-print { display: none; } }</style>');
+            printWindow.document.write('</head><body>');
+            printWindow.document.write('<div id="report-root"></div>');
+            printWindow.document.write('</body></html>');
+            printWindow.document.close();
+
+            setTimeout(() => {
+                const root = createRoot(printWindow.document.getElementById('report-root')!);
+                root.render(<ReportTemplate 
+                    data={data} 
+                    reportDate={new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })} 
+                />);
+                
+                setTimeout(() => {
+                    printWindow.print();
+                    // printWindow.close(); // Keep open so user can save as PDF manually
+                }, 500);
+            }, 1000);
+        } catch (error) {
+            console.error("Failed to export report:", error);
+        }
+    };
 
     const dynamicStats = [
         {
@@ -198,8 +234,12 @@ export default function AdminDashboardPage() {
                         <Clock className="h-4 w-4 mr-2" />
                         Tuần này
                     </Button>
-                    <Button className="rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-lg shadow-orange-500/30">
-                        Xuất báo cáo
+                    <Button 
+                        className="rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-lg shadow-orange-500/30 gap-2"
+                        onClick={handleExportReport}
+                    >
+                        <FileText className="h-4 w-4" />
+                        Xuất báo cáo PDF
                     </Button>
                 </div>
             </div>

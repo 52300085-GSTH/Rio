@@ -107,4 +107,11 @@ export const bookingsApi = {
     const response = await api.get<any>("/bookings/admin/stats");
     return response.data;
   },
+  /**
+   * Get booking with live breakdown for checkout
+   */
+  getBookingForCheckout: async (id: string): Promise<any> => {
+    const response = await api.get<any>(`/bookings/${id}/checkout`);
+    return response.data;
+  },
 };
