@@ -476,7 +476,7 @@ export class BookingsService {
     // ========================
     // 13. RETURN FULL BOOKING
     // ========================
-    return tx.booking.findUnique({
+    const finalBooking = await tx.booking.findUnique({
       where: { id: booking.id },
       include: {
         user: true,
@@ -491,6 +491,30 @@ export class BookingsService {
         },
       },
     });
+
+    // Create notifications for all admins
+    try {
+      const admins = await tx.user.findMany({
+        where: { role: { name: 'ADMIN' } },
+        select: { id: true },
+      });
+
+      if (admins.length > 0) {
+        await tx.notification.createMany({
+          data: admins.map((admin) => ({
+            userId: admin.id,
+            type: 'NEW_BOOKING',
+            title: 'Đơn đặt phòng mới',
+            message: `Khách hàng ${booking.guestName} vừa đặt phòng (${booking.bookingCode}). Tổng tiền: ${Number(booking.totalAmount).toLocaleString('vi-VN')} VND.`,
+            actionUrl: `/admin/bookings/${booking.id}`,
+          })),
+        });
+      }
+    } catch (err) {
+      console.error('Failed to create booking notifications:', err);
+    }
+
+    return finalBooking;
   });
 }
 

@@ -9,6 +9,8 @@ import { NotificationScheduler } from './notification.scheduler';
 import { ReminderProcessor } from './reminder.processor';
 import { PrismaModule } from '../prisma/prisma.module';
 
+import { NotificationsController } from './notifications.controller';
+
 @Module({
   imports: [
     ConfigModule,
@@ -18,6 +20,7 @@ import { PrismaModule } from '../prisma/prisma.module';
       name: 'booking-reminders',
     }),
   ],
+  controllers: [NotificationsController],
   providers: [
     NotificationsService,
     EmailService,

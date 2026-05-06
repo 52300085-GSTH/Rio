@@ -102,6 +102,28 @@ export class AuthService {
       },
     });
 
+    // Create notifications for all admins
+    try {
+      const admins = await this.prisma.user.findMany({
+        where: { role: { name: 'ADMIN' } },
+        select: { id: true },
+      });
+
+      if (admins.length > 0) {
+        await this.prisma.notification.createMany({
+          data: admins.map((admin) => ({
+            userId: admin.id,
+            type: 'NEW_REGISTRATION',
+            title: 'Thành viên mới',
+            message: `Người dùng ${user.fullName} (${user.email}) vừa đăng ký tài khoản.`,
+            actionUrl: `/admin/users/${user.id}`,
+          })),
+        });
+      }
+    } catch (err) {
+      console.error('Failed to create admin notifications:', err);
+    }
+
     // Return user without password and generate token
     const { password, ...userWithoutPassword } = user;
     return this.login(userWithoutPassword);

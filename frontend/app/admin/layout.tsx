@@ -73,6 +73,9 @@ const navItems = [
 ];
 
 
+import NotificationDropdown from "@/components/features/admin/notification-dropdown";
+import NotificationListener from "@/components/features/admin/notification-listener";
+
 export default function AdminLayout({
     children,
 }: {
@@ -140,10 +143,11 @@ export default function AdminLayout({
 
     return (
         <div className="min-h-screen bg-gradient-to-br from-slate-50 via-orange-50/30 to-amber-50/50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+            <NotificationListener />
             {/* Top Bar */}
             <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/70 dark:bg-slate-950/70 border-b border-slate-200/50 dark:border-slate-800/50">
                 <div className="flex h-16 items-center justify-between px-6">
-                    {/* Logo */}
+                    {/* Logo ... */}
                     <Link href="/admin" className="flex items-center gap-3">
                         <img src="/logo.png" alt="Stayzy" className="h-10 w-10" />
                         <div className="flex flex-col">
@@ -156,7 +160,7 @@ export default function AdminLayout({
                         </div>
                     </Link>
 
-                    {/* Search Bar */}
+                    {/* Search Bar ... */}
                     <div className="hidden md:flex flex-1 max-w-md mx-8">
                         <div className="relative w-full">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -171,12 +175,7 @@ export default function AdminLayout({
                     {/* Right Actions */}
                     <div className="flex items-center gap-3">
                         <ThemeToggle />
-                        <Button variant="ghost" size="icon" className="relative rounded-xl">
-                            <Bell className="h-5 w-5" />
-                            <span className="absolute -top-1 -right-1 h-4 w-4 bg-red-500 rounded-full text-[10px] text-white flex items-center justify-center">
-                                3
-                            </span>
-                        </Button>
+                        <NotificationDropdown />
                         <div className="flex items-center gap-3 pl-3 border-l border-slate-200 dark:border-slate-700">
                             <Avatar className="h-9 w-9 border-2 border-blue-500/20">
                                 <AvatarImage src={user.avatarUrl || ""} />
